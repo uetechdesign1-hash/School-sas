@@ -1552,6 +1552,38 @@ export default function PaymentPage() {
       return map;
     }, [vendorBills, vendorAllocations, vendorReturns]);
 
+  /* Bills of the selected vendor ordered oldest-first (FIFO) and filtered
+   * to those still outstanding. When no single bill is chosen, the payment
+   * is distributed across these bills automatically by the RPC. */
+  const vendorBillsForSelectedVendor =
+    useMemo(() => {
+      if (!vendorPaymentId) return [];
+
+      return vendorBills
+        .filter((bill) => bill.vendor_id === vendorPaymentId)
+        .map((bill) => ({
+          ...bill,
+          outstanding:
+            vendorOutstandingByBill[bill.id]?.outstanding ?? 0,
+        }))
+        .filter((bill) => bill.outstanding > 0.009)
+        .sort((a, b) =>
+          (a.bill_date || "").localeCompare(b.bill_date || ""),
+        );
+    }, [vendorBills, vendorPaymentId, vendorOutstandingByBill]);
+
+  const vendorOutstandingTotal =
+    useMemo(
+      () =>
+        roundToTwo(
+          vendorBillsForSelectedVendor.reduce(
+            (sum, bill) => sum + bill.outstanding,
+            0,
+          ),
+        ),
+      [vendorBillsForSelectedVendor],
+    );
+
   const vendorBillOptions =
     useMemo(() => {
       return vendorBills
@@ -1580,23 +1612,102 @@ export default function PaymentPage() {
         ]?.outstanding ?? 0
       : 0;
 
+  /* The outstanding amount the payment is validated against: the selected
+   * bill's outstanding when a specific bill is chosen, otherwise the
+   * vendor's overall outstanding across all its bills. */
+  const effectiveVendorOutstanding =
+    useMemo(() => {
+      if (vendorBillId) {
+        return selectedVendorBillOutstanding;
+      }
+      return vendorOutstandingTotal;
+    }, [
+      vendorBillId,
+      selectedVendorBillOutstanding,
+      vendorOutstandingTotal,
+    ]);
+
   const vendorRemainingAfterPayment =
     useMemo(() => {
       const paid = Number(vendorAmount || 0);
 
       if (!Number.isFinite(paid) || paid <= 0) {
-        return selectedVendorBillOutstanding;
+        return effectiveVendorOutstanding;
       }
 
       return roundToTwo(
         Math.max(
-          selectedVendorBillOutstanding - paid,
+          effectiveVendorOutstanding - paid,
           0
         )
       );
-    }, [vendorAmount, selectedVendorBillOutstanding]);
+    }, [vendorAmount, effectiveVendorOutstanding]);
 
 
+
+  /* Client-side preview of how the entered amount will be distributed
+   * across the vendor's bills (oldest first). Mirrors the server-side FIFO
+   * allocation so the user sees exactly which bills get settled. */
+  const vendorAllocationPreview =
+    useMemo(() => {
+      const paid = Number(vendorAmount || 0);
+      if (
+        !vendorPaymentId ||
+        !Number.isFinite(paid) ||
+        paid <= 0
+      ) {
+        return [];
+      }
+
+      /* When a specific bill is chosen, preview only that bill; otherwise
+       * preview the FIFO distribution across all outstanding bills. */
+      const bills = vendorBillId
+        ? vendorBillsForSelectedVendor.filter(
+            (bill) => bill.id === vendorBillId,
+          )
+        : vendorBillsForSelectedVendor;
+
+      let remaining = paid;
+      const rows: {
+        bill_number: string | null;
+        bill_date: string;
+        total: number;
+        outstanding: number;
+        take: number;
+        remaining_after: number;
+      }[] = [];
+
+      for (const bill of bills) {
+        if (remaining <= 0.009) break;
+
+        const take = roundToTwo(
+          Math.min(remaining, bill.outstanding),
+        );
+        if (!(take > 0.009)) continue;
+
+        remaining = roundToTwo(remaining - take);
+
+        rows.push({
+          bill_number: bill.bill_number,
+          bill_date: bill.bill_date,
+          total: roundToTwo(
+            Number(bill.total_amount || 0),
+          ),
+          outstanding: bill.outstanding,
+          take,
+          remaining_after: roundToTwo(
+            Math.max(bill.outstanding - take, 0),
+          ),
+        });
+      }
+
+      return rows;
+    }, [
+      vendorPaymentId,
+      vendorBillId,
+      vendorAmount,
+      vendorBillsForSelectedVendor,
+    ]);
 
   /*
    * =====================================================
@@ -2859,11 +2970,6 @@ export default function PaymentPage() {
       return;
     }
 
-    if (!vendorBillId) {
-      setError("No purchase bill selected.");
-      return;
-    }
-
     const numericAmount = roundToTwo(
       Number(vendorAmount)
     );
@@ -2873,10 +2979,24 @@ export default function PaymentPage() {
       return;
     }
 
-    if (numericAmount > selectedVendorBillOutstanding + 0.009) {
+    /* When no specific bill is chosen the RPC distributes the payment FIFO
+     * across the vendor's oldest outstanding bills, so validate against the
+     * vendor's overall outstanding instead of a single bill. */
+    const effectiveOutstanding = vendorBillId
+      ? selectedVendorBillOutstanding
+      : vendorOutstandingTotal;
+
+    if (!(effectiveOutstanding > 0.009)) {
+      setError(
+        "This vendor has no outstanding bills to allocate payment to.",
+      );
+      return;
+    }
+
+    if (numericAmount > effectiveOutstanding + 0.009) {
       setError(
         `Payment amount cannot exceed the outstanding amount of ${money(
-          selectedVendorBillOutstanding,
+          effectiveOutstanding,
         )}.`,
       );
       return;
@@ -2953,8 +3073,8 @@ export default function PaymentPage() {
           p_bank_account_id: bankSplitAccountId,
           p_cash_amount: paymentSplits[0].amount,
           p_bank_amount: paymentSplits[1].amount,
-          p_bill_id: vendorBillId,
-          p_payment_method: "split_cash_bank",
+          p_bill_id: vendorBillId || null,
+          p_payment_method: null,
           p_reference_number: referenceNumber.trim() || null,
           p_particulars: particulars.trim() || null,
           p_notes: notes.trim() || null,
@@ -2965,7 +3085,7 @@ export default function PaymentPage() {
           p_payment_date: paymentDate,
           p_amount: numericAmount,
           p_paid_from_account_id: vendorPaidFromId,
-          p_bill_id: vendorBillId,
+          p_bill_id: vendorBillId || null,
           p_payment_method: paymentMethod,
           p_reference_number: referenceNumber.trim() || null,
           p_particulars: particulars.trim() || null,
@@ -3904,8 +4024,13 @@ export default function PaymentPage() {
 
                     <div className="md:col-span-2">
                       <label className="mb-1 block text-sm font-medium text-slate-700">
-                        Purchase Bill
+                        Bill to Pay
                       </label>
+
+                      <p className="mb-1 text-xs text-slate-500">
+                        Leave blank to pay the vendor's outstanding bills
+                        oldest-first automatically.
+                      </p>
 
                       <select
                         value={
@@ -3926,7 +4051,7 @@ export default function PaymentPage() {
                           {!vendorPaymentId
                             ? "Select a vendor first"
                             : vendorBillOptions.length
-                              ? "Select purchase bill"
+                              ? "Auto-allocate across all outstanding bills (oldest first)"
                               : "No purchase bills for this vendor"}
                         </option>
 
@@ -3974,16 +4099,32 @@ export default function PaymentPage() {
 
                     <div className="md:col-span-2">
                       <label className="mb-1 block text-sm font-medium text-slate-700">
-                        Bill Outstanding
+                        Outstanding to Pay
                       </label>
 
                       <div className="rounded-lg border bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900">
                         {money(
-                          selectedVendorBillOutstanding,
+                          effectiveVendorOutstanding,
                         )}
                       </div>
 
-                      {selectedVendorBill &&
+                      <p className="mt-1 text-xs text-slate-500">
+                        {vendorBillId
+                          ? `Selected bill: ${money(
+                              selectedVendorBillOutstanding,
+                            )} outstanding`
+                          : `Across ${vendorBillsForSelectedVendor.length} outstanding bill(s)`}
+                      </p>
+
+                      {!vendorBillId &&
+                        vendorOutstandingTotal <= 0.009 && (
+                          <p className="mt-2 text-xs text-amber-600">
+                            This vendor has no outstanding bills.
+                          </p>
+                        )}
+
+                      {vendorBillId &&
+                        selectedVendorBill &&
                         selectedVendorBillOutstanding <=
                           0.009 && (
                           <p className="mt-2 text-xs text-amber-600">
@@ -4035,16 +4176,74 @@ export default function PaymentPage() {
                       {Number(
                         vendorAmount || 0,
                       ) >
-                        selectedVendorBillOutstanding +
+                        effectiveVendorOutstanding +
                           0.009 && (
                         <p className="mt-2 text-xs text-red-600">
                           Payment amount cannot exceed
                           the outstanding amount of{" "}
                           {money(
-                            selectedVendorBillOutstanding,
+                            effectiveVendorOutstanding,
                           )}
                           .
                         </p>
+                      )}
+                    </div>
+
+                    <div className="md:col-span-2 lg:col-span-4">
+                      {vendorAllocationPreview.length > 0 ? (
+                        <div className="rounded-lg border border-amber-100 bg-amber-50 p-4">
+                          <div className="mb-2 flex items-center gap-2">
+                            <Banknote
+                              size={16}
+                              className="text-amber-600"
+                            />
+                            <p className="text-sm font-semibold text-amber-900">
+                              Payment will be applied to
+                            </p>
+                          </div>
+                          <div className="space-y-2 text-xs">
+                            {vendorAllocationPreview.map((row, idx) => (
+                              <div
+                                key={idx}
+                                className="flex items-center gap-2"
+                              >
+                                <span className="w-40 text-slate-600 truncate">
+                                  {row.bill_number || "Purchase bill"}
+                                  {" • "}
+                                  {row.bill_date}
+                                </span>
+                                <span className="text-slate-900">
+                                  {money(row.take)}
+                                </span>
+                                <span className="ml-auto text-slate-500">
+                                  remaining {money(row.remaining_after)}
+                                </span>
+                              </div>
+                            ))}
+                            <div className="pt-2 border-t border-amber-200 flex justify-between text-sm font-semibold">
+                              <span>Total applied</span>
+                              <span>
+                                {money(
+                                  vendorAllocationPreview.reduce(
+                                    (sum, row) => sum + row.take,
+                                    0,
+                                  ),
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        vendorPaymentId &&
+                          vendorOutstandingTotal > 0.009 &&
+                          Number(vendorAmount || 0) > 0 && (
+                            <div className="rounded-lg border border-amber-100 bg-amber-50 p-4">
+                              <p className="text-xs text-amber-700">
+                                Enter a payment amount to see how it will be
+                                distributed oldest-bill-first.
+                              </p>
+                            </div>
+                          )
                       )}
                     </div>
                   </>

@@ -145,6 +145,7 @@ type Expense = {
   created_at: string;
   canonical_journal_entry_id?: string | null;
   expense_account_id?: string | null;
+  is_salary_payment?: boolean;
   payment_splits?: Array<{ account_id: string; amount: number }>;
 };
 
@@ -415,11 +416,11 @@ export default function ExpensesPage() {
 
     const expenseRows = (expenseRes.data || []) as Expense[];
     const expenseIds = expenseRows.map((expense) => expense.id);
-    let linkedExpenses = new Map<string, { journalId: string; accountId: string | null; paymentSplits: Array<{ account_id: string; amount: number }> }>();
+    let linkedExpenses = new Map<string, { journalId: string; accountId: string | null; paymentSplits: Array<{ account_id: string; amount: number }>; isSalaryPayment: boolean }>();
     if (expenseIds.length) {
       const { data: events, error: eventError } = await supabase
         .from("accounting_events")
-        .select("source_record_id,journal_entry_id")
+        .select("source_record_id,journal_entry_id,source_module,source_table")
         .eq("school_id", id)
         .in("source_record_id", expenseIds);
       if (eventError) throw eventError;
@@ -436,6 +437,7 @@ export default function ExpensesPage() {
           journalId: String(event.journal_entry_id),
           accountId: debitLine?.account_id || null,
           paymentSplits: creditLines.map((line) => ({ account_id: String(line.account_id), amount: Number(line.credit || 0) })),
+          isSalaryPayment: event.source_module === "salary_payment" || event.source_table === "salary_payments",
         });
       }
     }
@@ -443,6 +445,7 @@ export default function ExpensesPage() {
       ...expense,
       canonical_journal_entry_id: linkedExpenses.get(expense.id)?.journalId || null,
       expense_account_id: linkedExpenses.get(expense.id)?.accountId || null,
+      is_salary_payment: linkedExpenses.get(expense.id)?.isSalaryPayment || false,
       payment_splits: linkedExpenses.get(expense.id)?.paymentSplits || [],
     })));
 
@@ -2111,7 +2114,11 @@ export default function ExpensesPage() {
         return {
           sortDate: expense.expense_date,
           Date: getDate(expense.expense_date),
-          "Expense Type": "Expense",
+          "Account Name": expense.is_salary_payment
+            ? "Salary"
+            : expense.expense_account_id
+              ? accountMap.get(expense.expense_account_id)?.name || "Expense"
+              : "Expense",
           "Vendor / Description": [title, details].filter(Boolean).join(" / "),
           Cash: legs.cash,
           Bank: legs.bank,
@@ -2123,7 +2130,7 @@ export default function ExpensesPage() {
         return {
           sortDate: payment.payment_date,
           Date: getDate(payment.payment_date),
-          "Expense Type": "Vendor Payment",
+          "Account Name": "Vendor Payment",
           "Vendor / Description": [vendorMap.get(payment.vendor_id)?.name || "Vendor payment", payment.notes].filter(Boolean).join(" / "),
           Cash: legs.cash,
           Bank: legs.bank,
@@ -2135,12 +2142,24 @@ export default function ExpensesPage() {
   }
 
   function exportExcel() {
-    const rows = buildExportRows().map(({ sortDate: _sortDate, ...row }) => row);
+    const dataRows = buildExportRows().map(({ sortDate: _sortDate, ...row }) => row);
+    const totals = dataRows.reduce(
+      (sum, row) => ({
+        cash: round2(sum.cash + row.Cash),
+        bank: round2(sum.bank + row.Bank),
+        total: round2(sum.total + row.Total),
+      }),
+      { cash: 0, bank: 0, total: 0 },
+    );
+    const rows = [
+      ...dataRows,
+      { Date: "", "Account Name": "", "Vendor / Description": "TOTAL", Cash: totals.cash, Bank: totals.bank, Total: totals.total },
+    ];
     const worksheet = XLSX.utils.json_to_sheet(rows, {
-      header: ["Date", "Expense Type", "Vendor / Description", "Cash", "Bank", "Total"],
+      header: ["Date", "Account Name", "Vendor / Description", "Cash", "Bank", "Total"],
     });
     worksheet["!cols"] = [{ wch: 14 }, { wch: 18 }, { wch: 52 }, { wch: 16 }, { wch: 16 }, { wch: 16 }];
-    worksheet["!autofilter"] = { ref: `A1:F${Math.max(rows.length + 1, 1)}` };
+    worksheet["!autofilter"] = { ref: `A1:F${Math.max(dataRows.length + 1, 1)}` };
     for (let row = 2; row <= rows.length + 1; row += 1) {
       for (const col of ["D", "E", "F"]) {
         const cell = worksheet[`${col}${row}`];
@@ -2160,7 +2179,7 @@ export default function ExpensesPage() {
     const margin = 28;
     const columns = [
       { title: "Date", width: 72 },
-      { title: "Expense Type", width: 96 },
+      { title: "Account Name", width: 96 },
       { title: "Vendor / Description", width: 354 },
       { title: "Cash", width: 84 },
       { title: "Bank", width: 84 },
@@ -2197,13 +2216,31 @@ export default function ExpensesPage() {
       let x = margin + 4;
       doc.setFontSize(8);
       doc.text(row.Date, x, y + 8); x += columns[0].width;
-      doc.text(row["Expense Type"], x + 4, y + 8); x += columns[1].width;
+      doc.text(row["Account Name"], x + 4, y + 8); x += columns[1].width;
       doc.text(descriptionLines, x + 4, y + 8); x += columns[2].width;
       doc.text(`INR ${row.Cash.toFixed(2)}`, x + 4, y + 8); x += columns[3].width;
       doc.text(`INR ${row.Bank.toFixed(2)}`, x + 4, y + 8); x += columns[4].width;
       doc.text(`INR ${row.Total.toFixed(2)}`, x + 4, y + 8);
       y += rowHeight;
     }
+    const totals = rows.reduce(
+      (sum, row) => ({
+        cash: round2(sum.cash + row.Cash),
+        bank: round2(sum.bank + row.Bank),
+        total: round2(sum.total + row.Total),
+      }),
+      { cash: 0, bank: 0, total: 0 },
+    );
+    if (y + 22 > pageHeight - margin) {
+      doc.addPage();
+      y = drawHeader(true);
+    }
+    doc.setFont("helvetica", "bold");
+    doc.text("TOTAL", margin + columns[0].width + columns[1].width + 8, y + 8);
+    doc.text(`INR ${totals.cash.toFixed(2)}`, margin + columns[0].width + columns[1].width + columns[2].width + 8, y + 8);
+    doc.text(`INR ${totals.bank.toFixed(2)}`, margin + columns[0].width + columns[1].width + columns[2].width + columns[3].width + 8, y + 8);
+    doc.text(`INR ${totals.total.toFixed(2)}`, margin + columns[0].width + columns[1].width + columns[2].width + columns[3].width + columns[4].width + 8, y + 8);
+    doc.setFont("helvetica", "normal");
     doc.save(`expenses-${fromDate || "start"}-to-${toDate || today()}.pdf`);
   }
 

@@ -78,3 +78,6 @@ $$;
 
 revoke all on function public.record_vendor_payment_split(uuid, uuid, uuid, date, numeric, uuid, uuid, numeric, numeric, uuid, text, text, text, text) from public;
 grant execute on function public.record_vendor_payment_split(uuid, uuid, uuid, date, numeric, uuid, uuid, numeric, numeric, uuid, text, text, text, text) to authenticated;
+
+-- Refresh the PostgREST schema cache so the new RPC is immediately callable.
+notify pgrst, 'reload schema';
