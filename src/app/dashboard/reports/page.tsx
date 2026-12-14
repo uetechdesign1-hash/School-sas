@@ -9,8 +9,9 @@
 | the books. The numbers still come from the same source of truth the ledger
 | uses so the story can never disagree with the books:
 |
-|   canonical : journal_entries -> journal_lines
-|   totals    : receipt history + Expenses page records, matching their totals.
+|   income    : journal entries and lines, with legacy transactions not yet
+|               represented by journals included as a fallback
+|   expenses  : Expenses page records and vendor payments
 |
 | Filters: any academic year (or All Years) and, inside a year, a single
 | month. Every tile, bar and ring below recalculates for that selection.
@@ -48,6 +49,7 @@ import {
 
 import { createClient } from "@/lib/supabase/client";
 import { getCurrentSchoolId } from "@/lib/supabase/current-school";
+import { buildIncomePostings } from "@/lib/accounting/income-postings";
 
 /* ------------------------------------------------------------------ types */
 
@@ -82,12 +84,16 @@ type JournalLine = {
   credit: number | string | null;
 };
 
-type ReceiptRow = {
+type Transaction = {
   id: string;
   transaction_date: string;
-  amount: number | string;
-  credit_account: string | null;
-  receipt_type: "student_fee" | "other_income";
+};
+
+type TransactionEntry = {
+  transaction_id: string;
+  account_id: string;
+  debit: number | string | null;
+  credit: number | string | null;
 };
 
 type ExpenseRow = {
@@ -516,7 +522,9 @@ export default function StatisticsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [journals, setJournals] = useState<Journal[]>([]);
   const [journalLines, setJournalLines] = useState<JournalLine[]>([]);
-  const [receiptRows, setReceiptRows] = useState<ReceiptRow[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [transactionEntries, setTransactionEntries] = useState<TransactionEntry[]>([]);
+  const [supersededTransactionIds, setSupersededTransactionIds] = useState<Set<string>>(new Set());
   const [expenseRows, setExpenseRows] = useState<ExpenseRow[]>([]);
   const [vendorPaymentRows, setVendorPaymentRows] = useState<VendorPaymentRow[]>([]);
   const [vendors, setVendors] = useState<VendorRow[]>([]);
@@ -601,9 +609,39 @@ export default function StatisticsPage() {
         throw new Error(`Unable to load journal lines: ${lineResult.error.message}`);
       }
 
-      const [receiptResult, expenseResult, vendorPaymentResult, vendorResult] =
+      const [
+        transactionResult,
+        transactionEntryResult,
+        supersededResult,
+        expenseResult,
+        vendorPaymentResult,
+        vendorResult,
+      ] =
         await Promise.all([
-          supabase.rpc("get_receipt_history", { p_school_id: schoolId }),
+          fetchAllReportRows<Transaction>((from, to) =>
+            supabase
+              .from("transactions")
+              .select("id, transaction_date")
+              .eq("school_id", schoolId)
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
+          fetchAllReportRows<TransactionEntry>((from, to) =>
+            supabase
+              .from("transaction_entries")
+              .select("transaction_id, account_id, debit, credit")
+              .eq("school_id", schoolId)
+              .order("transaction_id", { ascending: true })
+              .range(from, to),
+          ),
+          fetchAllReportRows<{ transaction_id: string }>((from, to) =>
+            supabase
+              .from("legacy_superseded_transactions")
+              .select("transaction_id")
+              .eq("school_id", schoolId)
+              .order("transaction_id", { ascending: true })
+              .range(from, to),
+          ),
           fetchAllReportRows<ExpenseRow>((from, to) =>
             supabase
               .from("expenses")
@@ -632,8 +670,11 @@ export default function StatisticsPage() {
           ),
         ]);
 
-      if (receiptResult.error) {
-        throw new Error(`Unable to load receipts: ${receiptResult.error.message}`);
+      if (transactionResult.error) {
+        throw new Error(`Unable to load transactions: ${transactionResult.error.message}`);
+      }
+      if (transactionEntryResult.error) {
+        throw new Error(`Unable to load transaction entries: ${transactionEntryResult.error.message}`);
       }
       if (expenseResult.error) {
         throw new Error(`Unable to load expenses: ${expenseResult.error.message}`);
@@ -651,7 +692,13 @@ export default function StatisticsPage() {
       setJournals(journalResult.data);
       setJournalLines(lineResult.data);
 
-      setReceiptRows((receiptResult.data || []) as ReceiptRow[]);
+      setTransactions(transactionResult.data);
+      setTransactionEntries(transactionEntryResult.data);
+      setSupersededTransactionIds(
+        supersededResult.error
+          ? new Set()
+          : new Set(supersededResult.data.map((row) => row.transaction_id)),
+      );
       setExpenseRows(expenseResult.data);
       setVendorPaymentRows(vendorPaymentResult.data);
       setVendors(vendorResult.data);
@@ -686,24 +733,10 @@ export default function StatisticsPage() {
     })();
   }, [loadReport]);
 
-  /* Use the same receipt and expense records as their entry pages for totals.
-   * Journals provide the chart-of-account labels for expense breakdowns. */
+  /* Match Profit & Loss: canonical journal lines first, then legacy entries
+   * only when their transaction has not already been represented by a journal. */
   const postings = useMemo<Posting[]>(() => {
     const rows: Posting[] = [];
-
-    for (const receipt of receiptRows) {
-      const amount = toNum(receipt.amount);
-      if (!receipt.transaction_date || amount === 0) continue;
-      rows.push({
-        kind: "income",
-        accountName: receipt.receipt_type === "student_fee"
-          ? `Student Fees · ${receipt.credit_account || "Income"}`
-          : receipt.credit_account || "Other Income",
-        entryId: receipt.id,
-        date: receipt.transaction_date,
-        amount,
-      });
-    }
 
     const journalBySource = new Map(
       journals
@@ -717,6 +750,17 @@ export default function StatisticsPage() {
       group.push(line);
       journalLinesByEntry.set(line.journal_entry_id, group);
     }
+
+    rows.push(
+      ...buildIncomePostings(
+        accounts,
+        journals,
+        journalLines,
+        transactions,
+        transactionEntries,
+        supersededTransactionIds,
+      ),
+    );
 
     for (const expense of expenseRows) {
       const amount = toNum(expense.amount);
@@ -755,7 +799,9 @@ export default function StatisticsPage() {
     accounts,
     journals,
     journalLines,
-    receiptRows,
+    transactions,
+    transactionEntries,
+    supersededTransactionIds,
     expenseRows,
     vendorPaymentRows,
     vendors,
@@ -1008,7 +1054,7 @@ export default function StatisticsPage() {
             </Chip>
 
             <Chip tone="slate">
-              {(receiptRows.length + expenseRows.length + vendorPaymentRows.length).toLocaleString("en-IN")} records included
+              {postings.length.toLocaleString("en-IN")} records included
             </Chip>
 
             {loading ? (

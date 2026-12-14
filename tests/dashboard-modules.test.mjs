@@ -113,6 +113,11 @@ test("fee-enabled financial queries preserve school scope and monthly totals", a
         gte(column, value) { calls.at(-1).push(["gte", column, value]); return chain; },
         lt(column, value) {
           calls.at(-1).push(["lt", column, value]);
+          return chain;
+        },
+        order(column, options) { calls.at(-1).push(["order", column, options]); return chain; },
+        range(from, to) {
+          calls.at(-1).push(["range", from, to]);
           return Promise.resolve({ data: table === "fee_payments" ? [{ amount: "12.5" }, { amount: 3 }] : [{ amount: "4" }], error: null });
         },
       };

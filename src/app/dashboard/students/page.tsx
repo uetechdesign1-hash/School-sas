@@ -18,6 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { pagedRead } from "@/lib/supabase/paged-read";
+import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
 
 type StudentStatus =
   | "active"
@@ -91,7 +93,11 @@ export default function StudentsPage() {
       total_amount: number;
       paid_amount: number;
       balance_amount: number;
+      status: string | null;
     }>
+  >([]);
+  const [yearPayments, setYearPayments] = useState<
+    Array<{ bill_id: string | null; amount: number | null }>
   >([]);
   const [yearConcessions, setYearConcessions] = useState<
     Array<{ student_id: string; bill_id: string | null; amount: number }>
@@ -191,6 +197,7 @@ export default function StudentsPage() {
         feeBillsResult,
         feeBillItemsResult,
         feeConcessionsResult,
+        feePaymentsResult,
       ] = await Promise.all([
         supabase
           .from("students")
@@ -244,21 +251,38 @@ export default function StudentsPage() {
           .select("id, academic_year_id, class_id, active")
           .eq("school_id", schoolId),
 
-        supabase
-          .from("fee_bills")
-          .select("id, student_id, academic_year_id, bill_date, total_amount, paid_amount, balance_amount")
-          .eq("school_id", schoolId),
-
-        supabase
-          .from("fee_bill_items")
-          .select("id, bill_id, fee_structure_id, amount, net_amount")
-          .eq("school_id", schoolId),
-
-        supabase
-          .from("fee_concessions")
-          .select("student_id, bill_id, amount")
-          .eq("school_id", schoolId),
-
+        pagedRead((from, to) =>
+          supabase
+            .from("fee_bills")
+            .select("id, student_id, academic_year_id, bill_date, total_amount, paid_amount, balance_amount, status")
+            .eq("school_id", schoolId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
+        pagedRead((from, to) =>
+          supabase
+            .from("fee_bill_items")
+            .select("bill_id, fee_structure_id")
+            .eq("school_id", schoolId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
+        pagedRead((from, to) =>
+          supabase
+            .from("fee_concessions")
+            .select("student_id, bill_id, amount")
+            .eq("school_id", schoolId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
+        pagedRead((from, to) =>
+          supabase
+            .from("fee_payments")
+            .select("bill_id, amount")
+            .eq("school_id", schoolId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       ]);
 
       if (studentsResult.error) {
@@ -292,6 +316,7 @@ export default function StudentsPage() {
       if (feeConcessionsResult.error) {
         throw feeConcessionsResult.error;
       }
+      if (feePaymentsResult.error) throw feePaymentsResult.error;
 
       const loadedStudents = (studentsResult.data || []) as Student[];
       const loadedClasses = (classesResult.data || []) as SchoolClass[];
@@ -318,45 +343,8 @@ export default function StudentsPage() {
         total_amount: number;
         paid_amount: number;
         balance_amount: number;
+        status: string | null;
       }>;
-
-      const billIds = bills.map((bill) => bill.id);
-      const [allocationResult] = billIds.length
-        ? await Promise.all([
-            supabase
-              .from("fee_payment_allocations")
-              .select("bill_id, fee_bill_item_id, amount")
-              .eq("school_id", schoolId)
-              .in("bill_id", billIds),
-          ])
-        : [{ data: [], error: null }];
-      if (allocationResult.error) throw allocationResult.error;
-
-      const allocationsByItem = new Map<string, number>();
-      for (const allocation of allocationResult.data || []) {
-        if (!allocation.fee_bill_item_id) continue;
-        allocationsByItem.set(
-          allocation.fee_bill_item_id,
-          (allocationsByItem.get(allocation.fee_bill_item_id) || 0) + Number(allocation.amount || 0),
-        );
-      }
-      const itemsByBill = new Map<string, Array<{
-        id: string;
-        amount: number;
-        net_amount: number | null;
-        fee_structure_id: string | null;
-      }>>();
-      for (const item of (feeBillItemsResult.data || []) as Array<{
-        id: string;
-        bill_id: string;
-        amount: number;
-        net_amount: number | null;
-        fee_structure_id: string | null;
-      }>) {
-        const items = itemsByBill.get(item.bill_id) || [];
-        items.push(item);
-        itemsByBill.set(item.bill_id, items);
-      }
 
       setStudents(loadedStudents);
       setClasses(loadedClasses);
@@ -384,20 +372,18 @@ export default function StudentsPage() {
         );
       };
       const normalizedBills = bills.map((bill) => {
-        const items = itemsByBill.get(bill.id) || [];
-        const balance = items.length
-          ? items.reduce((sum, item) => {
-              const net = Number(item.net_amount ?? item.amount ?? 0);
-              return sum + Math.max(net - (allocationsByItem.get(item.id) || 0), 0);
-            }, 0)
-          : Math.max(Number(bill.balance_amount || 0), 0);
         return {
           ...bill,
           academic_year_id: yearForBill(bill),
-          balance_amount: Number(balance.toFixed(2)),
         };
       });
       setYearBills(normalizedBills);
+      setYearPayments(
+        (feePaymentsResult.data || []) as Array<{
+          bill_id: string | null;
+          amount: number | null;
+        }>,
+      );
 
       // Class of each student in a past year, taken from the fee structure the
       // bill was built from (works for students promoted before history existed).
@@ -577,22 +563,11 @@ export default function StudentsPage() {
         bill.academic_year_id === feeYearId &&
         studentIds.has(bill.student_id),
     );
-    const billIds = new Set(billsOfYear.map((bill) => bill.id));
-
-    let billed = 0;
-    let collected = 0;
-    let pending = 0;
-    for (const bill of billsOfYear) {
-      billed += Math.max(Number(bill.total_amount || 0), 0);
-      collected += Math.max(Number(bill.paid_amount || 0), 0);
-      if (activeStudentIds.has(bill.student_id)) {
-        pending += Math.max(Number(bill.balance_amount || 0), 0);
-      }
-    }
+    const summary = summarizeStudentFees(billsOfYear, yearPayments, activeStudentIds);
 
     let concession = 0;
     for (const item of yearConcessions) {
-      if (item.bill_id && billIds.has(item.bill_id)) {
+      if (item.bill_id && summary.billIds.has(item.bill_id)) {
         concession += Math.max(Number(item.amount || 0), 0);
       }
     }
@@ -611,13 +586,13 @@ export default function StudentsPage() {
 
     // Bill totals already include the carried-forward lines.
     return {
-      overall: Math.max(billed - oldFee, 0),
+      overall: Math.max(summary.assigned - oldFee, 0),
       oldFee,
-      collected,
-      pending,
+      collected: summary.collected,
+      pending: summary.pending,
       concession,
     };
-  }, [yearBills, yearConcessions, yearCarryForwards, feeYearId, filteredStudents]);
+  }, [yearBills, yearPayments, yearConcessions, yearCarryForwards, feeYearId, filteredStudents]);
 
   const activeCount = students.filter(
     (student) => student.status === "active",

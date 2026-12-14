@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { summarizeStudentFees } from "../src/lib/fees/student-fee-summary.ts";
+
+test("uses payment records and excludes cancelled and carried-forward balances", () => {
+  const result = summarizeStudentFees(
+    [
+      { id: "paid", student_id: "active", status: "unpaid", total_amount: 100, paid_amount: 20, balance_amount: 80 },
+      { id: "forward", student_id: "active", status: "carried_forward", total_amount: 50, paid_amount: 0, balance_amount: 50 },
+      { id: "cancelled", student_id: "active", status: "cancelled", total_amount: 30, paid_amount: 30, balance_amount: 0 },
+      { id: "inactive", student_id: "inactive", status: "unpaid", total_amount: 40, paid_amount: 10, balance_amount: 30 },
+    ],
+    [
+      { bill_id: "paid", amount: 25 },
+      { bill_id: "cancelled", amount: 30 },
+    ],
+    new Set(["active"]),
+  );
+
+  assert.deepEqual(result, {
+    assigned: 190,
+    collected: 35,
+    pending: 80,
+    billIds: new Set(["paid", "forward", "inactive"]),
+  });
+});
+
+test("falls back to bill paid totals when no payment record exists", () => {
+  const result = summarizeStudentFees(
+    [
+      { id: "one", student_id: "a", total_amount: 10.1, paid_amount: 5.1, balance_amount: 5 },
+      { id: "two", student_id: "a", total_amount: 10.2, paid_amount: 2.2, balance_amount: 8 },
+    ],
+    [],
+    new Set(["a"]),
+  );
+
+  assert.equal(result.collected, 7.3);
+  assert.equal(result.pending, 13);
+});
