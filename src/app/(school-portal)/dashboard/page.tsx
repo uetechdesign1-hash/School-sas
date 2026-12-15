@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
-import { loadFinancialStats } from "@/lib/dashboard/financial-stats";
+import { loadFinancialStats } from "@/lib/school-portal/financial-stats";
 import { useSchoolContext } from "@/lib/school-context";
 import { isModuleRouteAllowed } from "@/lib/school-context/module-routes";
 import type { ModuleCode } from "@/lib/modules";

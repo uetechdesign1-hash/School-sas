@@ -1,4 +1,4 @@
-// src/app/accounting/accounts/page.tsx
+// src/app/(school-portal)/accounting/accounts/page.tsx
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";

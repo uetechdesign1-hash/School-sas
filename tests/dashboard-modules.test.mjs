@@ -6,7 +6,10 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
-const pageUrl = new URL("../src/app/dashboard/page.tsx", import.meta.url).href;
+const pageUrl = new URL(
+  "../src/app/(school-portal)/dashboard/page.tsx",
+  import.meta.url,
+).href;
 const fakeReact = `data:text/javascript,${encodeURIComponent(`
   export const useState = () => [globalThis.__dashboardState.shift(), () => {}];
   export const useCallback = (value) => value;
@@ -43,7 +46,9 @@ registerHooks({
 });
 
 const { default: DashboardPage } = await import(pageUrl);
-const { loadFinancialStats } = await import("../src/lib/dashboard/financial-stats.ts");
+const { loadFinancialStats } = await import(
+  "../src/lib/school-portal/financial-stats.ts"
+);
 
 function renderDashboard(modules, role = "owner") {
   globalThis.__dashboardSchool = {
