@@ -267,13 +267,16 @@ function FeeStructureReport() {
         structuresResult,
         structureItemsResult,
       ] = await Promise.all([
-        supabase
-          .from("students")
-          .select(
-            "id, admission_no, roll_no, first_name, middle_name, last_name, class_id, section_id, status, academic_year_id",
-          )
-          .eq("school_id", schoolId)
-          .order("created_at", { ascending: true }),
+        fetchAll(
+          supabase
+            .from("students")
+            .select(
+              "id, admission_no, roll_no, first_name, middle_name, last_name, class_id, section_id, status, academic_year_id",
+            )
+            .eq("school_id", schoolId)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true }),
+        ),
 
         supabase
           .from("classes")
@@ -310,7 +313,6 @@ function FeeStructureReport() {
           .eq("school_id", schoolId),
       ]);
 
-      if (studentsResult.error) throw studentsResult.error;
       if (classesResult.error) throw classesResult.error;
       if (sectionsResult.error) throw sectionsResult.error;
       if (yearsResult.error) throw yearsResult.error;
@@ -384,7 +386,7 @@ function FeeStructureReport() {
           null,
       }));
 
-      setStudents((studentsResult.data || []) as Student[]);
+      setStudents(studentsResult as Student[]);
       setClasses(loadedClasses);
       setSections((sectionsResult.data || []) as Section[]);
       setAcademicYears(loadedYears);

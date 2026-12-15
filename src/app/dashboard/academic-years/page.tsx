@@ -190,9 +190,23 @@ export default function AcademicYearsPage() {
       }
 
       const supabase = createClient();
+      const { data: overlappingYears, error: overlapError } = await supabase
+        .from("academic_years")
+        .select("id, name")
+        .eq("school_id", schoolId)
+        .lte("start_date", form.end_date)
+        .gte("end_date", form.start_date)
+        .neq("id", editingYear?.id || "00000000-0000-0000-0000-000000000000")
+        .limit(1);
+      if (overlapError) throw overlapError;
+      if (overlappingYears?.length) {
+        throw new Error(
+          `Date range overlaps academic year "${overlappingYears[0].name}".`,
+        );
+      }
 
       if (editingYear) {
-        const { data: duplicate } = await supabase
+        const { data: duplicate, error: duplicateError } = await supabase
           .from("academic_years")
           .select("id")
           .eq("school_id", schoolId)
@@ -201,6 +215,7 @@ export default function AcademicYearsPage() {
           .limit(1)
           .maybeSingle();
 
+        if (duplicateError) throw duplicateError;
         if (duplicate) {
           throw new Error(
             "An academic year with this name already exists.",
@@ -223,7 +238,7 @@ export default function AcademicYearsPage() {
 
         setSuccess("Academic year updated successfully.");
       } else {
-        const { data: duplicate } = await supabase
+        const { data: duplicate, error: duplicateError } = await supabase
           .from("academic_years")
           .select("id")
           .eq("school_id", schoolId)
@@ -231,6 +246,7 @@ export default function AcademicYearsPage() {
           .limit(1)
           .maybeSingle();
 
+        if (duplicateError) throw duplicateError;
         if (duplicate) {
           throw new Error(
             "An academic year with this name already exists.",

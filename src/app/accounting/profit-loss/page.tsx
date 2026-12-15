@@ -276,10 +276,11 @@ export default function ProfitLossPage() {
           )
           .maybeSingle(),
 
-        supabase
-          .from("accounts")
-          .select(
-            `
+        pagedRead((from, to) =>
+          supabase
+            .from("accounts")
+            .select(
+              `
             id,
             school_id,
             code,
@@ -287,34 +288,32 @@ export default function ProfitLossPage() {
             account_type,
             is_active
             `
-          )
-          .eq(
-            "school_id",
-            currentSchoolId
-          )
-          .eq(
-            "is_active",
-            true
-          )
-          .order("name"),
+            )
+            .eq("school_id", currentSchoolId)
+            .eq("is_active", true)
+            .order("name")
+            .range(from, to),
+        ),
 
-        supabase
-          .from("transactions")
-          .select(
-            `
+        pagedRead((from, to) =>
+          supabase
+            .from("transactions")
+            .select(
+              `
             id,
             transaction_date
             `
-          )
-          .eq(
-            "school_id",
-            currentSchoolId
-          ),
+            )
+            .eq("school_id", currentSchoolId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
 
-        supabase
-          .from("transaction_entries")
-          .select(
-            `
+        pagedRead((from, to) =>
+          supabase
+            .from("transaction_entries")
+            .select(
+              `
             id,
             school_id,
             transaction_id,
@@ -322,11 +321,11 @@ export default function ProfitLossPage() {
             debit,
             credit
             `
-          )
-          .eq(
-            "school_id",
-            currentSchoolId
-          ),
+            )
+            .eq("school_id", currentSchoolId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       ]);
 
       // Use pagedRead to load all journal entries and lines (bypasses 1000 row limit)

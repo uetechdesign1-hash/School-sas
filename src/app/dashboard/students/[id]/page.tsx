@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { generateFeeLedgerPDF } from "@/lib/fees/generateFeeLedger";
 import { loadBillClassLabels, loadEnrollmentLabels, enrollmentKey } from "@/lib/students/enrollment-history";
+import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
+import { pagedRead } from "@/lib/supabase/paged-read";
 
 type Gender =
   | "male"
@@ -586,11 +588,7 @@ export default function StudentDetailsPage() {
   /*
    * Fee summary for the four dashboard boxes.
    *
-   * fee_bills is the canonical source (same as the Fee Ledger):
-   * - total_amount  -> Overall (net of concession, after recalculation)
-   * - paid_amount   -> Fee Collection
-   * - balance_amount-> Pending Collection
-   * fee_concessions -> Concession Given
+   * Bill/payment rows and statuses follow the Student Fee Structure report.
    */
   async function loadFeeSummary(
     supabase: ReturnType<typeof createClient>,
@@ -607,27 +605,39 @@ export default function StudentDetailsPage() {
         concessionsResult,
         carryForwardResult,
       ] = await Promise.all([
-        supabase
-          .from("fee_bills")
-          .select(
-            "id, academic_year_id, bill_date, total_amount, paid_amount, balance_amount"
-          )
-          .eq("school_id", schoolId)
-          .eq("student_id", studentId),
+        pagedRead((from, to) =>
+          supabase
+            .from("fee_bills")
+            .select(
+              "id, student_id, academic_year_id, bill_date, total_amount, paid_amount, balance_amount, status"
+            )
+            .eq("school_id", schoolId)
+            .eq("student_id", studentId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
 
-        supabase
+        pagedRead((from, to) =>
+          supabase
           .from("fee_concessions")
           .select("amount, bill_id")
           .eq("school_id", schoolId)
-          .eq("student_id", studentId),
+          .eq("student_id", studentId)
+          .order("id", { ascending: true })
+          .range(from, to),
+        ),
 
         // Unpaid fee carried in from earlier years ("Old Fee").
-        supabase
-          .from("fee_carry_forwards")
-          .select("amount, status")
-          .eq("school_id", schoolId)
-          .eq("student_id", studentId)
-          .eq("to_academic_year_id", academicYearId),
+        pagedRead((from, to) =>
+          supabase
+            .from("fee_carry_forwards")
+            .select("amount, status")
+            .eq("school_id", schoolId)
+            .eq("student_id", studentId)
+            .eq("to_academic_year_id", academicYearId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       ]);
 
       if (billsResult.error) {
@@ -644,20 +654,8 @@ export default function StudentDetailsPage() {
 
       // A bill saved without an academic year belongs to the year whose
       // dates contain the bill date.
-      const bills = (
-        (billsResult.data || []) as Array<{
-          id: string;
-          academic_year_id: string | null;
-          bill_date: string | null;
-          total_amount: number | null;
-          paid_amount: number | null;
-          balance_amount: number | null;
-        }>
-      ).filter((bill) => {
-        if (bill.academic_year_id) {
-          return bill.academic_year_id === academicYearId;
-        }
-
+      const yearBills = (billsResult.data || []).filter((bill) => {
+        if (bill.academic_year_id) return bill.academic_year_id === academicYearId;
         return Boolean(
           selectedYear &&
             bill.bill_date &&
@@ -665,8 +663,20 @@ export default function StudentDetailsPage() {
             bill.bill_date <= selectedYear.end_date
         );
       });
-
-      const billIds = new Set(bills.map((bill) => bill.id));
+      const billIds = yearBills.map((bill) => bill.id);
+      const paymentResult = billIds.length
+        ? await pagedRead((from, to) =>
+            supabase
+              .from("fee_payments")
+              .select("bill_id, amount")
+              .eq("school_id", schoolId)
+              .eq("student_id", studentId)
+              .in("bill_id", billIds)
+              .order("id", { ascending: true })
+              .range(from, to),
+          )
+        : { data: [], error: null };
+      if (paymentResult.error) throw paymentResult.error;
 
       const concessions =
         (concessionsResult.data ||
@@ -675,48 +685,39 @@ export default function StudentDetailsPage() {
           bill_id: string | null;
         }>;
 
-      // Carry-forward is optional: ignore a lookup error and show 0.
-      const carryForwards =
-        (carryForwardResult.error
-          ? []
-          : carryForwardResult.data || []) as Array<{
+      if (carryForwardResult.error) throw carryForwardResult.error;
+      const carryForwards = (carryForwardResult.data || []) as Array<{
           amount: number | null;
           status: string | null;
         }>;
 
-      let billed = 0;
-      let collected = 0;
-      let pending = 0;
+      const feeTotals = summarizeStudentFees(
+        yearBills,
+        paymentResult.data || [],
+        studentStatus === "active" ? new Set([studentId]) : new Set(),
+      );
       let concession = 0;
       let oldFee = 0;
 
-      for (const bill of bills) {
-        billed += Math.max(Number(bill.total_amount || 0), 0);
-        collected += Math.max(Number(bill.paid_amount || 0), 0);
-        pending += studentStatus === "active"
-          ? Math.max(Number(bill.balance_amount || 0), 0)
-          : 0;
-      }
-
       for (const item of concessions) {
-        if (item.bill_id && billIds.has(item.bill_id)) {
+        if (item.bill_id && feeTotals.billIds.has(item.bill_id)) {
           concession += Math.max(Number(item.amount || 0), 0);
         }
       }
 
       for (const item of carryForwards) {
-        if (String(item.status || "").toLowerCase() === "cancelled") continue;
+        if (["cancelled", "void"].includes(String(item.status || "").toLowerCase())) continue;
         oldFee += Math.max(Number(item.amount || 0), 0);
       }
 
       // The bill total already contains the carried-forward lines, so
       // "Overall" is this year's own fee and "Old Fee" is shown separately.
-      const overall = Math.max(billed - oldFee, 0);
+      const overall = Math.max(feeTotals.assigned - oldFee, 0);
       setFeeSummary({
         overall,
         oldFee,
-        collected,
-        pending,
+        collected: feeTotals.collected,
+        pending: feeTotals.pending,
         concession,
       });
 
@@ -725,13 +726,13 @@ export default function StudentDetailsPage() {
       const labels = await loadBillClassLabels(
         supabase,
         schoolId,
-        bills.map((bill) => ({
+        yearBills.map((bill) => ({
           id: bill.id,
-          student_id: studentId,
+          student_id: bill.student_id,
           academic_year_id: bill.academic_year_id,
         }))
       );
-      const firstLabel = bills
+      const firstLabel = yearBills
         .map((bill) => labels.get(bill.id))
         .find(Boolean);
 

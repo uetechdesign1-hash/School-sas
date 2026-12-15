@@ -43,6 +43,255 @@ export function enrollmentKey(studentId: string, academicYearId: string) {
   return `${studentId}|${academicYearId}`;
 }
 
+export class SchoolScopeError extends Error {
+  constructor(message = "Record belongs to a different school.") {
+    super(message);
+    this.name = "SchoolScopeError";
+  }
+}
+
+export function assertSameSchool(
+  recordSchoolId: string | null | undefined,
+  expectedSchoolId: string,
+) {
+  if (!recordSchoolId || recordSchoolId !== expectedSchoolId) {
+    throw new SchoolScopeError();
+  }
+}
+
+export type EnrollmentRecord = {
+  id: string;
+  school_id: string;
+  student_id: string;
+  academic_year_id: string;
+  class_id: string | null;
+  section_id: string | null;
+  enrollment_status: string;
+  promotion_from_enrollment_id?: string | null;
+};
+
+export function buildEnrollmentLookup(rows: EnrollmentRecord[]) {
+  return new Map(
+    rows.map((row) => [enrollmentKey(row.student_id, row.academic_year_id), row]),
+  );
+}
+
+export function resolveHistoricalPlacement({
+  lookup,
+  studentId,
+  academicYearId,
+  currentStudent,
+}: {
+  lookup: ReadonlyMap<string, EnrollmentRecord>;
+  studentId: string;
+  academicYearId: string;
+  currentStudent: {
+    academic_year_id: string | null;
+    class_id: string | null;
+    section_id: string | null;
+  };
+}) {
+  const enrollment = lookup.get(enrollmentKey(studentId, academicYearId));
+  if (enrollment) {
+    return {
+      classId: enrollment.class_id,
+      sectionId: enrollment.section_id,
+      source: "enrollment" as const,
+      enrollmentStatus: enrollment.enrollment_status,
+    };
+  }
+  if (currentStudent.academic_year_id === academicYearId) {
+    return {
+      classId: currentStudent.class_id,
+      sectionId: currentStudent.section_id,
+      source: "current-student" as const,
+      enrollmentStatus: "active",
+    };
+  }
+  return {
+    classId: null,
+    sectionId: null,
+    source: "unknown" as const,
+    enrollmentStatus: null,
+  };
+}
+
+export type CarryForwardLine = {
+  fee_category_id: string | null;
+  category_name: string;
+  academic_year_name: string;
+  amount: number;
+};
+
+const CARRY_FORWARD_NOTE_PREFIX = "[[fee-category-carry-forward:v1]]";
+
+function roundMoney(value: number) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+export function buildCarryForwardLines({
+  billBalance,
+  academicYearName,
+  items,
+  paidByItemId,
+}: {
+  billBalance: number | string | null;
+  academicYearName: string;
+  items: Array<{
+    id: string;
+    fee_category_id: string | null;
+    description: string | null;
+    amount: number | string | null;
+    discount?: number | string | null;
+    net_amount?: number | string | null;
+  }>;
+  paidByItemId: ReadonlyMap<string, number>;
+}): CarryForwardLine[] {
+  const outstanding = Math.max(Number(billBalance || 0), 0);
+  if (outstanding <= 0.005) return [];
+
+  let lines = items.flatMap((item) => {
+    const net = Number(
+      item.net_amount ??
+        (Number(item.amount || 0) - Number(item.discount || 0)),
+    );
+    const remaining = Math.max(net - (paidByItemId.get(item.id) || 0), 0);
+    if (remaining <= 0.005) return [];
+    return [{
+      fee_category_id: item.fee_category_id || null,
+      category_name: item.description?.trim() || "Fee",
+      academic_year_name: academicYearName,
+      amount: roundMoney(remaining),
+    }];
+  });
+
+  const lineTotal = lines.reduce((sum, line) => sum + line.amount, 0);
+  if (lineTotal > outstanding + 0.005) {
+    lines = lines.map((line) => ({
+      ...line,
+      amount: roundMoney((line.amount / lineTotal) * outstanding),
+    }));
+    const difference = roundMoney(
+      outstanding - lines.reduce((sum, line) => sum + line.amount, 0),
+    );
+    if (lines.length && difference !== 0) {
+      const last = lines.length - 1;
+      lines[last] = {
+        ...lines[last],
+        amount: roundMoney(lines[last].amount + difference),
+      };
+    }
+  } else if (outstanding - lineTotal > 0.005) {
+    lines.push({
+      fee_category_id: null,
+      category_name: lineTotal === 0 ? "Unallocated fee balance" : "Other outstanding fee",
+      academic_year_name: academicYearName,
+      amount: roundMoney(outstanding - lineTotal),
+    });
+  }
+
+  lines = lines.filter((line) => line.amount > 0.005);
+  return lines.length
+    ? lines
+    : [{
+        fee_category_id: null,
+        category_name: "Unallocated fee balance",
+        academic_year_name: academicYearName,
+        amount: roundMoney(outstanding),
+      }];
+}
+
+export function serializeCarryForwardNotes(lines: CarryForwardLine[]) {
+  return `${CARRY_FORWARD_NOTE_PREFIX}${JSON.stringify({ items: lines })}`;
+}
+
+export function parseCarryForwardNotes(
+  notes: string | null | undefined,
+): CarryForwardLine[] | null {
+  if (!notes?.startsWith(CARRY_FORWARD_NOTE_PREFIX)) return null;
+  try {
+    const parsed: unknown = JSON.parse(notes.slice(CARRY_FORWARD_NOTE_PREFIX.length));
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !("items" in parsed) ||
+      !Array.isArray(parsed.items)
+    ) {
+      return null;
+    }
+    return parsed.items
+      .filter((item): item is CarryForwardLine =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        "category_name" in item &&
+        typeof item.category_name === "string" &&
+        "academic_year_name" in item &&
+        typeof item.academic_year_name === "string" &&
+        "amount" in item &&
+        Number.isFinite(Number(item.amount)) &&
+        Number(item.amount) > 0,
+      )
+      .map((item) => ({
+        fee_category_id:
+          "fee_category_id" in item && typeof item.fee_category_id === "string"
+            ? item.fee_category_id
+            : null,
+        category_name: item.category_name,
+        academic_year_name: item.academic_year_name,
+        amount: roundMoney(Number(item.amount)),
+      }));
+  } catch {
+    return null;
+  }
+}
+
+type OutstandingBill = {
+  student_id: string;
+  balance_amount: number | string | null;
+  status?: string | null;
+};
+
+export function isOutstandingBill(bill: OutstandingBill) {
+  const status = (bill.status || "").toLowerCase();
+  return (
+    status !== "cancelled" &&
+    status !== "carried_forward" &&
+    Number(bill.balance_amount || 0) > 0.005
+  );
+}
+
+export function sumStudentOutstanding(bills: OutstandingBill[], studentId: string) {
+  return roundMoney(
+    bills
+      .filter((bill) => bill.student_id === studentId && isOutstandingBill(bill))
+      .reduce((sum, bill) => sum + Math.max(Number(bill.balance_amount || 0), 0), 0),
+  );
+}
+
+export function isYearEligibleForArchive(
+  year: {
+    end_date: string | null;
+    is_current: boolean;
+    archived_at?: string | null;
+  },
+  retentionYears: number,
+  today = new Date(),
+) {
+  if (
+    !year.end_date ||
+    year.is_current ||
+    year.archived_at ||
+    !Number.isFinite(retentionYears) ||
+    retentionYears <= 0
+  ) {
+    return false;
+  }
+  const cutoff = new Date(today);
+  cutoff.setFullYear(cutoff.getFullYear() - retentionYears);
+  const endDate = new Date(`${year.end_date}T00:00:00`);
+  return Number.isFinite(endDate.getTime()) && endDate < cutoff;
+}
+
 /**
  * Returns the class/section each student belonged to in each academic year.
  *

@@ -5,6 +5,8 @@ import {
   isCarryForwardDescription,
   type CarriedFeeLine,
 } from "@/lib/fees/carry-forward";
+import { pagedRead } from "@/lib/supabase/paged-read";
+import { inBatches } from "@/lib/supabase/in-batches";
 
 type SupabaseBrowserClient = ReturnType<typeof createClient>;
 
@@ -313,33 +315,45 @@ export async function listStudentsForClassYear(
 ): Promise<string[]> {
   const ids = new Set<string>();
 
-  let current = supabase
-    .from("students")
-    .select("id")
-    .eq("school_id", schoolId)
-    .eq("status", "active")
-    .eq("academic_year_id", academicYearId);
-  if (classId) current = current.eq("class_id", classId);
-  const { data: currentRows, error } = await current;
-  if (error) throw new Error(`Students could not be loaded: ${error.message}`);
-  for (const row of currentRows || []) ids.add(row.id as string);
-
-  let enrolled = supabase
-    .from("student_enrollments")
-    .select("student_id")
-    .eq("school_id", schoolId)
-    .eq("academic_year_id", academicYearId);
-  if (classId) enrolled = enrolled.eq("class_id", classId);
-  const { data: enrolledRows, error: enrolledError } = await enrolled;
-  if (!enrolledError && enrolledRows?.length) {
-    const { data: active } = await supabase
+  const { data: currentRows, error } = await pagedRead((from, to) => {
+    let current = supabase
       .from("students")
       .select("id")
       .eq("school_id", schoolId)
       .eq("status", "active")
-      .in("id", enrolledRows.map((row) => row.student_id as string));
-    for (const row of active || []) ids.add(row.id as string);
+      .eq("academic_year_id", academicYearId);
+    if (classId) current = current.eq("class_id", classId);
+    return current.order("id", { ascending: true }).range(from, to);
+  });
+  if (error) throw new Error(`Students could not be loaded: ${error.message}`);
+  for (const row of currentRows || []) ids.add(row.id as string);
+
+  const { data: enrolledRows, error: enrolledError } = await pagedRead((from, to) => {
+    let enrolled = supabase
+      .from("student_enrollments")
+      .select("student_id")
+      .eq("school_id", schoolId)
+      .eq("academic_year_id", academicYearId);
+    if (classId) enrolled = enrolled.eq("class_id", classId);
+    return enrolled.order("student_id", { ascending: true }).range(from, to);
+  });
+  if (enrolledError) {
+    throw new Error(`Student year enrollments could not be loaded: ${enrolledError.message}`);
   }
+  const activeResult = await inBatches(
+    (enrolledRows || []).map((row) => row.student_id as string),
+    (batch) =>
+      supabase
+        .from("students")
+        .select("id")
+        .eq("school_id", schoolId)
+        .eq("status", "active")
+        .in("id", batch),
+  );
+  if (activeResult.error) {
+    throw new Error(`Enrolled students could not be loaded: ${activeResult.error.message}`);
+  }
+  for (const row of activeResult.data || []) ids.add(row.id as string);
 
   return Array.from(ids);
 }

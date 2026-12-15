@@ -199,9 +199,10 @@ export default function StudentsPage() {
         feeConcessionsResult,
         feePaymentsResult,
       ] = await Promise.all([
-        supabase
-          .from("students")
-          .select(
+        pagedRead((from, to) =>
+          supabase
+            .from("students")
+            .select(
             `
               id,
               school_id,
@@ -219,9 +220,12 @@ export default function StudentsPage() {
               photo_url,
               city
             `,
-          )
-          .eq("school_id", schoolId)
-          .order("created_at", { ascending: false }),
+            )
+            .eq("school_id", schoolId)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
 
         supabase
           .from("classes")
@@ -416,37 +420,43 @@ export default function StudentsPage() {
 
       // Every carry-forward (any status) so "Old Fee" stays visible after it
       // has been applied to the new-year bill.
-      const allCarryResult = await supabase
-        .from("fee_carry_forwards")
-        .select("student_id, to_academic_year_id, amount, status")
-        .eq("school_id", schoolId);
+      const allCarryResult = await pagedRead((from, to) =>
+        supabase
+          .from("fee_carry_forwards")
+          .select("student_id, to_academic_year_id, amount, status")
+          .eq("school_id", schoolId)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
+      if (allCarryResult.error) throw allCarryResult.error;
       setYearCarryForwards(
-        allCarryResult.error
-          ? []
-          : ((allCarryResult.data || []) as Array<{
-              student_id: string;
-              to_academic_year_id: string;
-              amount: number;
-              status: string | null;
-            }>),
+        (allCarryResult.data || []) as Array<{
+          student_id: string;
+          to_academic_year_id: string;
+          amount: number;
+          status: string | null;
+        }>,
       );
 
-      // Class history per year. Optional: empty when the table is missing.
-      const enrollmentResult = await supabase
-        .from("student_enrollments")
-        .select("student_id, academic_year_id, class_id, section_id")
-        .eq("school_id", schoolId);
+      // Class history per year.
+      const enrollmentResult = await pagedRead((from, to) =>
+        supabase
+          .from("student_enrollments")
+          .select("student_id, academic_year_id, class_id, section_id")
+          .eq("school_id", schoolId)
+          .order("student_id", { ascending: true })
+          .range(from, to),
+      );
+      if (enrollmentResult.error) throw enrollmentResult.error;
       const enrollmentMap = new Map<
         string,
         { class_id: string | null; section_id: string | null }
       >();
-      if (!enrollmentResult.error) {
-        for (const row of enrollmentResult.data || []) {
-          enrollmentMap.set(`${row.student_id}|${row.academic_year_id}`, {
-            class_id: row.class_id,
-            section_id: row.section_id,
-          });
-        }
+      for (const row of enrollmentResult.data || []) {
+        enrollmentMap.set(`${row.student_id}|${row.academic_year_id}`, {
+          class_id: row.class_id,
+          section_id: row.section_id,
+        });
       }
       setEnrollmentByYear(enrollmentMap);
 
@@ -612,7 +622,9 @@ export default function StudentsPage() {
     }
 
     return academicYears.filter(
-      (year) => year.id !== currentAcademicYear.id,
+      (year) =>
+        year.id !== currentAcademicYear.id &&
+        year.start_date > currentAcademicYear.start_date,
     );
   }, [academicYears, currentAcademicYear]);
 

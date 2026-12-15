@@ -19,6 +19,7 @@ import {
 
 import { createClient } from "@/lib/supabase/client";
 import { getCurrentSchoolId } from "@/lib/supabase/current-school";
+import { pagedRead } from "@/lib/supabase/paged-read";
 
 type Account = {
   id: string;
@@ -234,30 +235,40 @@ export default function AccountsPage() {
    */
   async function loadPostedTotals(id: string): Promise<Map<string, PostedTotals>> {
     const [supersededResult, legacyResult, journalResult] = await Promise.all([
-      supabase
-        .from("legacy_superseded_transactions")
-        .select("transaction_id")
-        .eq("school_id", id),
-      supabase
-        .from("transaction_entries")
-        .select(
-          "id, school_id, transaction_id, account_id, debit, credit"
-        )
-        .eq("school_id", id),
-      supabase
-        .from("journal_lines")
-        .select(
-          "id, school_id, journal_entry_id, account_id, debit, credit"
-        )
-        .eq("school_id", id),
+      pagedRead((from, to) =>
+        supabase
+          .from("legacy_superseded_transactions")
+          .select("transaction_id")
+          .eq("school_id", id)
+          .order("transaction_id", { ascending: true })
+          .range(from, to),
+      ),
+      pagedRead((from, to) =>
+        supabase
+          .from("transaction_entries")
+          .select("id, school_id, transaction_id, account_id, debit, credit")
+          .eq("school_id", id)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
+      pagedRead((from, to) =>
+        supabase
+          .from("journal_lines")
+          .select("id, school_id, journal_entry_id, account_id, debit, credit")
+          .eq("school_id", id)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     ]);
 
+    for (const result of [supersededResult, legacyResult, journalResult]) {
+      if (result.error) throw new Error(result.error.message);
+    }
+
     const superseded = new Set<string>();
-    if (!supersededResult.error) {
-      for (const row of supersededResult.data || []) {
-        if (row.transaction_id) {
-          superseded.add(String(row.transaction_id));
-        }
+    for (const row of supersededResult.data || []) {
+      if (row.transaction_id) {
+        superseded.add(String(row.transaction_id));
       }
     }
 
@@ -267,30 +278,26 @@ export default function AccountsPage() {
       credit: number | null;
     }[] = [];
 
-    if (!legacyResult.error) {
-      for (const entry of legacyResult.data || []) {
-        if (
-          entry.account_id &&
-          !superseded.has(String(entry.transaction_id))
-        ) {
-          lines.push({
-            account_id: entry.account_id,
-            debit: entry.debit,
-            credit: entry.credit,
-          });
-        }
+    for (const entry of legacyResult.data || []) {
+      if (
+        entry.account_id &&
+        !superseded.has(String(entry.transaction_id))
+      ) {
+        lines.push({
+          account_id: entry.account_id,
+          debit: entry.debit,
+          credit: entry.credit,
+        });
       }
     }
 
-    if (!journalResult.error) {
-      for (const line of journalResult.data || []) {
-        if (line.account_id) {
-          lines.push({
-            account_id: line.account_id,
-            debit: line.debit,
-            credit: line.credit,
-          });
-        }
+    for (const line of journalResult.data || []) {
+      if (line.account_id) {
+        lines.push({
+          account_id: line.account_id,
+          debit: line.debit,
+          credit: line.credit,
+        });
       }
     }
 
@@ -498,6 +505,20 @@ export default function AccountsPage() {
           throw new Error(
             "System account type cannot be changed."
           );
+        }
+
+        if (cleanCode && cleanCode !== existing.code) {
+          const { data: codeDuplicate, error: codeError } = await supabase
+            .from("accounts")
+            .select("id")
+            .eq("school_id", schoolId)
+            .eq("code", cleanCode)
+            .neq("id", editingId)
+            .limit(1);
+          if (codeError) throw new Error(codeError.message);
+          if (codeDuplicate?.length) {
+            throw new Error(`Account code "${cleanCode}" is already in use.`);
+          }
         }
 
         // Prevent renaming to a name already used by another account
@@ -815,16 +836,7 @@ export default function AccountsPage() {
 
           <form onSubmit={saveAccount}>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              <Field label="Account Code">
-                <input
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="e.g. EXP-001"
-                  className="input"
-                />
-              </Field>
-
-              <Field label="Account Name">
+              <Field label="Ledger Name">
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -834,7 +846,7 @@ export default function AccountsPage() {
                 />
               </Field>
 
-              <Field label="Account Type">
+              <Field label="Under (Account Type)">
                 <select
                   value={accountType}
                   onChange={(e) => setAccountType(e.target.value)}
@@ -850,20 +862,34 @@ export default function AccountsPage() {
                 </select>
               </Field>
 
+              <Field label="Account Code (Optional)">
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="e.g. EXP-001"
+                  className="input"
+                />
+              </Field>
             </div>
+
+            <p className="mt-2 text-xs text-slate-500">
+              Ledger Name is the account shown in vouchers and reports.
+              Account Code is an optional reference; Under classifies the
+              ledger for accounting.
+            </p>
 
             <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
               {showSystemAccounts ? (
                 <>
                   System accounts are built-in and required for accounting
                   operations. You can deactivate them if not needed, but cannot
-                  delete them. Use the "Hide System Accounts" button to focus on
+                  delete them. Use the &quot;Hide System Accounts&quot; button to focus on
                   your custom accounts.
                 </>
               ) : (
                 <>
                   This view shows your custom accounts. System accounts are hidden
-                  — click "Show System Accounts" to view them. You can add new
+                  — click &quot;Show System Accounts&quot; to view them. You can add new
                   accounts anytime based on your school&apos;s needs.
                 </>
               )}
