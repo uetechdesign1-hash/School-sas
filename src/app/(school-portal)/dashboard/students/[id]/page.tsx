@@ -747,6 +747,7 @@ export default function StudentDetailsPage() {
         (paymentResult.data || []).filter((payment) =>
           billIds.includes(payment.bill_id || ""),
         ),
+        student?.status === "active" ? new Set([studentId]) : new Set(),
       );
       let concession = 0;
       for (const item of concessions) {

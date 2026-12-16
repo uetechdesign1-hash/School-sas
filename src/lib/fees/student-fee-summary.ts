@@ -190,6 +190,7 @@ export function calculateCarriedForwardAmount(
 export function summarizeStudentFees(
   bills: FeeBill[],
   payments: FeePayment[],
+  activeStudentIds: ReadonlySet<string>,
 ) {
   const eligibleBills = bills.filter(
     (bill) => (bill.status || "").toLowerCase() !== "cancelled",
@@ -242,10 +243,12 @@ export function summarizeStudentFees(
     );
     outstandingByBillId.set(bill.id, round2(outstanding));
 
-    pendingByStudent.set(
-      studentId,
-      round2((pendingByStudent.get(studentId) || 0) + outstanding),
-    );
+    if (activeStudentIds.has(studentId)) {
+      pendingByStudent.set(
+        studentId,
+        round2((pendingByStudent.get(studentId) || 0) + outstanding),
+      );
+    }
   }
 
   return {
