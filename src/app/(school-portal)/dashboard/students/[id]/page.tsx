@@ -139,6 +139,12 @@ export default function StudentDetailsPage() {
   const [editing, setEditing] =
     useState(false);
 
+  const [canEditStudent, setCanEditStudent] =
+    useState(false);
+
+  const [isPrincipal, setIsPrincipal] =
+    useState(false);
+
   const [error, setError] =
     useState("");
 
@@ -279,9 +285,7 @@ export default function StudentDetailsPage() {
     } =
       await supabase
         .from("school_users")
-        .select(
-          "school_id, role, is_active"
-        )
+        .select("school_id, role, is_active")
         .eq(
           "user_id",
           user.id
@@ -302,6 +306,12 @@ export default function StudentDetailsPage() {
         "Your account is not assigned to a school."
       );
     }
+
+    const role = String(membership.role || "").toLowerCase();
+    setCanEditStudent(
+      ["owner", "admin", "principal", "school_admin"].includes(role),
+    );
+    setIsPrincipal(role === "owner");
 
     return membership.school_id;
   }
@@ -1206,6 +1216,11 @@ export default function StudentDetailsPage() {
   ) {
     event.preventDefault();
 
+    if (!canEditStudent) {
+      setError("Only a school admin or Principal can edit student details.");
+      return;
+    }
+
     if (!student) {
       return;
     }
@@ -1524,7 +1539,7 @@ export default function StudentDetailsPage() {
             </p>
           </div>
 
-          {!editing && (
+          {!editing && canEditStudent && (
             <div className="flex gap-2">
 
               <button
@@ -1537,15 +1552,15 @@ export default function StudentDetailsPage() {
                 Edit Student
               </button>
 
-              <button
-                type="button"
-                onClick={
-                  handleDelete
-                }
-                className="rounded-xl border border-red-200 bg-white px-5 py-3 text-sm font-semibold text-red-600 hover:bg-red-50"
-              >
-                Delete
-              </button>
+              {isPrincipal && (
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  className="rounded-xl border border-red-200 bg-white px-5 py-3 text-sm font-semibold text-red-600 hover:bg-red-50"
+                >
+                  Delete
+                </button>
+              )}
 
             </div>
           )}
@@ -1571,6 +1586,9 @@ export default function StudentDetailsPage() {
               <h2 className="text-lg font-bold text-slate-900">
                 Edit Student
               </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Correct the academic year, class, or section if the student was assigned incorrectly. Existing fee bills stay in their recorded academic years.
+              </p>
 
               <div className="mt-5 grid gap-5 md:grid-cols-2">
 

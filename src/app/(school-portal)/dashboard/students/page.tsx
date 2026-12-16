@@ -905,6 +905,12 @@ export default function StudentsPage() {
   }
 
   const isPrincipal = role === "owner";
+  const canEditStudentPlacement = [
+    "owner",
+    "admin",
+    "principal",
+    "school_admin",
+  ].includes(role);
 
   return (
     <div className="p-4 md:p-6">
@@ -918,8 +924,8 @@ export default function StudentsPage() {
             </h1>
 
             <p className="mt-1 text-sm text-slate-500">
-              {isPrincipal
-                ? "Manage students, outstanding fees and academic promotion."
+              {canEditStudentPlacement
+                ? "Manage student details, class/year placement and fee records."
                 : "Find students, review fee balances and collect fees."}
             </p>
           </div>
@@ -1268,7 +1274,7 @@ export default function StudentsPage() {
                       Outstanding Fee
                     </th>
 
-                    {isPrincipal && (
+                    {canEditStudentPlacement && (
                       <th className="px-5 py-4 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
                         Actions
                       </th>
@@ -1339,7 +1345,7 @@ export default function StudentsPage() {
                             )}
 
                             <div>
-                              {isPrincipal ? (
+                              {canEditStudentPlacement ? (
                                 <Link
                                   href={`/dashboard/students/${student.id}`}
                                   className="font-semibold text-slate-900 hover:text-blue-700"
@@ -1410,7 +1416,7 @@ export default function StudentsPage() {
                           )}
                         </td>
 
-                        {isPrincipal && (
+                        {canEditStudentPlacement && (
                           <td className="px-5 py-4">
                             <div className="flex justify-end gap-2">
                             {isPrincipal && (
@@ -1437,6 +1443,13 @@ export default function StudentsPage() {
                               </button>
                             )}
 
+                            <Link
+                              href={`/dashboard/students/${student.id}`}
+                              className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-600 hover:bg-blue-50"
+                            >
+                              Edit
+                            </Link>
+
                             {isPrincipal && (
                               <>
                                 <Link
@@ -1444,12 +1457,6 @@ export default function StudentsPage() {
                                   className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                                 >
                                   View
-                                </Link>
-                                <Link
-                                  href={`/dashboard/students/${student.id}`}
-                                  className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-600 hover:bg-blue-50"
-                                >
-                                  Edit
                                 </Link>
 
                                 <button
