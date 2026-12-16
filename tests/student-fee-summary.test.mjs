@@ -48,6 +48,26 @@ test("reconciles pending fee from receipts when the stored bill balance is stale
   assert.equal(result.outstandingByBillId.get("last-year-bill"), 9000);
 });
 
+test("pending matches gross assigned minus receipts and concessions", () => {
+  const grossAssigned = 10000;
+  const concession = 1000;
+  const result = summarizeStudentFees(
+    [
+      {
+        id: "bill",
+        student_id: "student",
+        total_amount: grossAssigned - concession,
+        paid_amount: 2000,
+        balance_amount: 0,
+      },
+    ],
+    [{ bill_id: "bill", amount: 2000 }],
+    new Set(["student"]),
+  );
+
+  assert.equal(result.pending, grossAssigned - 2000 - concession);
+});
+
 test("uses bill paid totals only for bills without receipt records", () => {
   const result = summarizeStudentFees(
     [

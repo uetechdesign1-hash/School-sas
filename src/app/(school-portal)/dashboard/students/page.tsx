@@ -713,7 +713,10 @@ export default function StudentsPage() {
 
     // Bill totals already include the carried-forward lines.
     return {
-      overall: Math.max(summary.assigned - carriedForwardAssigned, 0),
+      overall: Math.max(
+        summary.assigned - carriedForwardAssigned + concession,
+        0,
+      ),
       oldFee,
       collected: summary.collected,
       pending: summary.pending,

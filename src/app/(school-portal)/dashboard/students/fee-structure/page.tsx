@@ -709,7 +709,9 @@ function FeeStructureReport() {
           (placement.section_id
             ? sectionMap.get(placement.section_id)?.name
             : undefined) || "—",
-        assigned: round2(assignedByStudent.get(student.id) || 0),
+        assigned: round2(
+          (assignedByStudent.get(student.id) || 0) + concession,
+        ),
         paid,
         concession,
         total: round2(paidTotalByStudent.get(student.id) ?? paidTotal),

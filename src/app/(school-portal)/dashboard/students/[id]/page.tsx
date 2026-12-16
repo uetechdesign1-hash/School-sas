@@ -781,7 +781,12 @@ export default function StudentDetailsPage() {
 
       // The bill total already contains the carried-forward lines, so
       // "Overall" is this year's own fee and "Old Fee" is shown separately.
-      const overall = Math.max(feeTotals.assigned - carriedForwardAssigned, 0);
+      // Show the original assigned amount before concessions. Concessions are
+      // displayed separately, but are already reflected in each bill total.
+      const overall = Math.max(
+        feeTotals.assigned - carriedForwardAssigned + concession,
+        0,
+      );
       setFeeSummary({
         overall,
         oldFee,
