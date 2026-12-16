@@ -140,6 +140,7 @@ export default function StudentsPage() {
   const [status, setStatus] = useState("all");
   const [classId, setClassId] = useState("all");
   const [sectionId, setSectionId] = useState("all");
+  const [carryForwardFilter, setCarryForwardFilter] = useState("all");
 
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [promotionOpen, setPromotionOpen] = useState(false);
@@ -558,6 +559,42 @@ export default function StudentsPage() {
     [academicYears, feeYearId],
   );
 
+  const oldFeeByStudent = useMemo(() => {
+    const carryForwardsByStudent = new Map<
+      string,
+      typeof yearCarryForwards
+    >();
+    for (const carry of yearCarryForwards) {
+      if (carry.to_academic_year_id !== feeYearId) continue;
+      const studentCarryForwards =
+        carryForwardsByStudent.get(carry.student_id) || [];
+      studentCarryForwards.push(carry);
+      carryForwardsByStudent.set(carry.student_id, studentCarryForwards);
+    }
+
+    const amounts = new Map<string, number>();
+    for (const [studentId, carryForwards] of carryForwardsByStudent) {
+      amounts.set(
+        studentId,
+        calculateCarriedForwardAmount(
+          carryForwards,
+          yearBills,
+          yearPayments,
+          yearCarryForwardItems,
+          yearPaymentAllocations,
+        ),
+      );
+    }
+    return amounts;
+  }, [
+    yearCarryForwards,
+    feeYearId,
+    yearBills,
+    yearPayments,
+    yearCarryForwardItems,
+    yearPaymentAllocations,
+  ]);
+
   // Class/section of a student in the selected academic year.
   function classForYear(student: Student) {
     const enrollment = enrollmentByYear.get(`${student.id}|${feeYearId}`);
@@ -603,15 +640,32 @@ export default function StudentsPage() {
       const matchesSection =
         sectionId === "all" || yearClass.section_id === sectionId;
 
+      const matchesCarryForward =
+        carryForwardFilter === "all" ||
+        (oldFeeByStudent.get(student.id) || 0) > 0;
+
       return (
         matchesSearch &&
         matchesStatus &&
         matchesClass &&
-        matchesSection
+        matchesSection &&
+        matchesCarryForward
       );
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [students, search, status, classId, sectionId, feeYearId, enrollmentByYear, billClassByYear, feeYearIsCurrent]);
+  }, [
+    students,
+    search,
+    status,
+    classId,
+    sectionId,
+    feeYearId,
+    enrollmentByYear,
+    billClassByYear,
+    feeYearIsCurrent,
+    carryForwardFilter,
+    oldFeeByStudent,
+  ]);
 
   const feeTotals = useMemo(() => {
     const studentIds = new Set(filteredStudents.map((student) => student.id));
@@ -953,6 +1007,7 @@ export default function StudentsPage() {
     setStatus("all");
     setClassId("all");
     setSectionId("all");
+    setCarryForwardFilter("all");
   }
 
   const isPrincipal = role === "owner";
@@ -1101,7 +1156,7 @@ export default function StudentsPage() {
         </div>
 
         <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
             <input
               type="search"
               value={search}
@@ -1158,12 +1213,22 @@ export default function StudentsPage() {
               <option value="completed">Completed</option>
               <option value="alumni">Alumni</option>
             </select>
+
+            <select
+              value={carryForwardFilter}
+              onChange={(event) => setCarryForwardFilter(event.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+            >
+              <option value="all">All Students</option>
+              <option value="outstanding">Has Outstanding Old Fee</option>
+            </select>
           </div>
 
           {(search ||
             status !== "all" ||
             classId !== "all" ||
-            sectionId !== "all") && (
+            sectionId !== "all" ||
+            carryForwardFilter !== "all") && (
             <div className="mt-3 flex items-center justify-between gap-3">
               <p className="text-xs text-slate-500">
                 Showing {filteredStudents.length} of {students.length} students
