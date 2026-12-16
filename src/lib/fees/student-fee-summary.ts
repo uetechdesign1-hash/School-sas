@@ -14,9 +14,24 @@ type FeePayment = {
 
 type CarryForward = {
   source_bill_id: string | null;
+  target_bill_id?: string | null;
   amount: number | null;
   paid_amount?: number | null;
   status: string | null;
+};
+
+type CarryForwardBillItem = {
+  id: string;
+  bill_id: string;
+  description: string | null;
+  net_amount: number | null;
+  amount?: number | null;
+  discount?: number | null;
+};
+
+type FeePaymentAllocation = {
+  fee_bill_item_id: string | null;
+  amount: number | null;
 };
 
 function round2(value: number) {
@@ -27,6 +42,8 @@ export function calculateCarriedForwardAmount(
   carryForwards: CarryForward[],
   bills: FeeBill[],
   payments: FeePayment[],
+  billItems: CarryForwardBillItem[] = [],
+  allocations: FeePaymentAllocation[] = [],
 ) {
   const billById = new Map(bills.map((bill) => [bill.id, bill]));
   const paidByBill = new Map<string, number>();
@@ -46,11 +63,51 @@ export function calculateCarriedForwardAmount(
 
   const carryBySourceBill = new Map<string, number>();
   let unlinkedCarry = 0;
+  const carryByTargetBill = new Map<
+    string,
+    { amount: number; sourceCarries: Map<string, number>; unlinkedAmount: number }
+  >();
+  const sourceOutstanding = (sourceBillId: string | null, amount: number) => {
+    if (!sourceBillId) return amount;
+    const sourceBill = billById.get(sourceBillId);
+    if (!sourceBill || sourceBill.status?.toLowerCase() === "cancelled") {
+      return amount;
+    }
+
+    // Receipt rows are authoritative when an old bill balance is stale.
+    const paidAmount = paymentCountByBill.has(sourceBillId)
+      ? paidByBill.get(sourceBillId) || 0
+      : Number(sourceBill.paid_amount || 0);
+    return Math.min(
+      amount,
+      Math.max(Number(sourceBill.total_amount || 0) - paidAmount, 0),
+    );
+  };
+
   for (const carry of carryForwards) {
     const status = String(carry.status || "").toLowerCase();
     if (["cancelled", "void", "settled"].includes(status)) continue;
 
     const amount = Math.max(Number(carry.amount || 0), 0);
+    if (status === "applied" && carry.target_bill_id) {
+      const target = carryByTargetBill.get(carry.target_bill_id) || {
+        amount: 0,
+        sourceCarries: new Map<string, number>(),
+        unlinkedAmount: 0,
+      };
+      target.amount += amount;
+      if (carry.source_bill_id) {
+        target.sourceCarries.set(
+          carry.source_bill_id,
+          (target.sourceCarries.get(carry.source_bill_id) || 0) + amount,
+        );
+      } else {
+        target.unlinkedAmount += amount;
+      }
+      carryByTargetBill.set(carry.target_bill_id, target);
+      continue;
+    }
+
     if (carry.source_bill_id) {
       carryBySourceBill.set(
         carry.source_bill_id,
@@ -63,18 +120,56 @@ export function calculateCarriedForwardAmount(
 
   let total = unlinkedCarry;
   for (const [sourceBillId, carriedAmount] of carryBySourceBill) {
-    const sourceBill = billById.get(sourceBillId);
-    if (!sourceBill || sourceBill.status?.toLowerCase() === "cancelled") {
-      total += carriedAmount;
+    total += sourceOutstanding(sourceBillId, carriedAmount);
+  }
+
+  const paidByItem = new Map<string, number>();
+  for (const allocation of allocations) {
+    if (!allocation.fee_bill_item_id) continue;
+    paidByItem.set(
+      allocation.fee_bill_item_id,
+      (paidByItem.get(allocation.fee_bill_item_id) || 0) +
+        Number(allocation.amount || 0),
+    );
+  }
+  for (const [targetBillId, carry] of carryByTargetBill) {
+    const sourceAmount = [...carry.sourceCarries].reduce(
+      (sum, [sourceBillId, amount]) =>
+        sum + sourceOutstanding(sourceBillId, amount),
+      carry.unlinkedAmount,
+    );
+    const carriedItems = billItems.filter(
+      (item) =>
+        item.bill_id === targetBillId &&
+        /\s-\s\d{4}\s*[-–/]\s*\d{2,4}\s*$/.test(item.description || ""),
+    );
+    if (carriedItems.length === 0) {
+      total += Math.min(carry.amount, sourceAmount);
       continue;
     }
 
-    // Receipt rows are authoritative when an old bill balance is stale.
-    const paidAmount = paymentCountByBill.has(sourceBillId)
-      ? paidByBill.get(sourceBillId) || 0
-      : Number(sourceBill.paid_amount || 0);
-    const outstanding = Math.max(Number(sourceBill.total_amount || 0) - paidAmount, 0);
-    total += Math.min(carriedAmount, outstanding);
+    const targetAmount = carriedItems.reduce(
+      (sum, item) =>
+        sum +
+        Math.max(
+          Number(
+            item.net_amount ??
+              Number(item.amount || 0) - Number(item.discount || 0),
+          ),
+          0,
+        ),
+      0,
+    );
+    const paidOnTargetBill = carriedItems.reduce(
+      (sum, item) => sum + (paidByItem.get(item.id) || 0),
+      0,
+    );
+    const carriedAmount = Math.min(
+      carry.amount,
+      sourceAmount,
+      targetAmount,
+    );
+    total += Math.max(carriedAmount - paidOnTargetBill, 0);
   }
 
   return round2(total);

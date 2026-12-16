@@ -47,6 +47,7 @@ test("reconciles carried-forward amount against actual source-bill payments", ()
     [
       {
         source_bill_id: "old-bill",
+        target_bill_id: "current-bill",
         amount: 18500,
         status: "applied",
       },
@@ -61,7 +62,49 @@ test("reconciles carried-forward amount against actual source-bill payments", ()
       },
     ],
     [{ bill_id: "old-bill", amount: 1000 }],
+    [
+      {
+        id: "old-fee-line",
+        bill_id: "current-bill",
+        description: "Tuition Fee - 2025-2026",
+        net_amount: 18500,
+      },
+    ],
   );
 
   assert.equal(amount, 17500);
+});
+
+test("uses the remaining carried-forward lines after payments on the new-year bill", () => {
+  const amount = calculateCarriedForwardAmount(
+    [
+      {
+        source_bill_id: "old-bill",
+        target_bill_id: "current-bill",
+        amount: 18500,
+        status: "applied",
+      },
+    ],
+    [
+      {
+        id: "old-bill",
+        student_id: "student",
+        total_amount: 18500,
+        paid_amount: 0,
+        balance_amount: 18500,
+      },
+    ],
+    [{ bill_id: "old-bill", amount: 1000 }],
+    [
+      {
+        id: "old-fee-line",
+        bill_id: "current-bill",
+        description: "Tuition Fee - 2025-2026",
+        net_amount: 18500,
+      },
+    ],
+    [{ fee_bill_item_id: "old-fee-line", amount: 500 }],
+  );
+
+  assert.equal(amount, 17000);
 });

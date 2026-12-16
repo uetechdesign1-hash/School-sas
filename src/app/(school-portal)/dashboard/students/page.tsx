@@ -110,10 +110,24 @@ export default function StudentsPage() {
       student_id: string;
       to_academic_year_id: string;
       source_bill_id: string | null;
+      target_bill_id?: string | null;
       amount: number;
       paid_amount: number;
       status: string | null;
     }>
+  >([]);
+  const [yearCarryForwardItems, setYearCarryForwardItems] = useState<
+    Array<{
+      id: string;
+      bill_id: string;
+      description: string | null;
+      net_amount: number | null;
+      amount: number | null;
+      discount: number | null;
+    }>
+  >([]);
+  const [yearPaymentAllocations, setYearPaymentAllocations] = useState<
+    Array<{ fee_bill_item_id: string | null; amount: number | null }>
   >([]);
   // "studentId|yearId" -> class derived from the fee structure of that year's bill
   const [billClassByYear, setBillClassByYear] = useState<Map<string, string>>(new Map());
@@ -276,7 +290,7 @@ export default function StudentsPage() {
         pagedRead((from, to) =>
           supabase
             .from("fee_bill_items")
-            .select("bill_id, fee_structure_id")
+            .select("id, bill_id, fee_structure_id, description, net_amount, amount, discount")
             .eq("school_id", schoolId)
             .order("id", { ascending: true })
             .range(from, to),
@@ -433,7 +447,7 @@ export default function StudentsPage() {
       const allCarryResult = await pagedRead((from, to) =>
         supabase
           .from("fee_carry_forwards")
-          .select("student_id, to_academic_year_id, source_bill_id, amount, paid_amount, status")
+          .select("student_id, to_academic_year_id, source_bill_id, target_bill_id, amount, paid_amount, status")
           .eq("school_id", schoolId)
           .order("id", { ascending: true })
           .range(from, to),
@@ -444,9 +458,35 @@ export default function StudentsPage() {
           student_id: string;
           to_academic_year_id: string;
           source_bill_id: string | null;
+          target_bill_id?: string | null;
           amount: number;
           paid_amount: number;
           status: string | null;
+        }>,
+      );
+      setYearCarryForwardItems(
+        (feeBillItemsResult.data || []) as Array<{
+          id: string;
+          bill_id: string;
+          description: string | null;
+          net_amount: number | null;
+          amount: number | null;
+          discount: number | null;
+        }>,
+      );
+      const allocationsResult = await pagedRead((from, to) =>
+        supabase
+          .from("fee_payment_allocations")
+          .select("fee_bill_item_id, amount")
+          .eq("school_id", schoolId)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
+      if (allocationsResult.error) throw allocationsResult.error;
+      setYearPaymentAllocations(
+        (allocationsResult.data || []) as Array<{
+          fee_bill_item_id: string | null;
+          amount: number | null;
         }>,
       );
 
@@ -602,6 +642,8 @@ export default function StudentsPage() {
       ),
       yearBills,
       yearPayments,
+      yearCarryForwardItems,
+      yearPaymentAllocations,
     );
     const carriedForwardAssigned = yearCarryForwards
       .filter(
@@ -623,7 +665,16 @@ export default function StudentsPage() {
       pending: summary.pending,
       concession,
     };
-  }, [yearBills, yearPayments, yearConcessions, yearCarryForwards, feeYearId, filteredStudents]);
+  }, [
+    yearBills,
+    yearPayments,
+    yearConcessions,
+    yearCarryForwards,
+    yearCarryForwardItems,
+    yearPaymentAllocations,
+    feeYearId,
+    filteredStudents,
+  ]);
 
   const activeCount = students.filter(
     (student) => student.status === "active",

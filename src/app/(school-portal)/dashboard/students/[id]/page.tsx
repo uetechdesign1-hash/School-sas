@@ -644,7 +644,7 @@ export default function StudentDetailsPage() {
         pagedRead((from, to) =>
           supabase
             .from("fee_carry_forwards")
-            .select("source_bill_id, amount, paid_amount, status")
+            .select("source_bill_id, target_bill_id, amount, paid_amount, status")
             .eq("school_id", schoolId)
             .eq("student_id", studentId)
             .eq("to_academic_year_id", academicYearId)
@@ -680,6 +680,7 @@ export default function StudentDetailsPage() {
       if (carryForwardResult.error) throw carryForwardResult.error;
       const carryForwards = (carryForwardResult.data || []) as Array<{
         source_bill_id: string | null;
+        target_bill_id: string | null;
         amount: number | null;
         paid_amount: number | null;
         status: string | null;
@@ -701,6 +702,40 @@ export default function StudentDetailsPage() {
           )
         : { data: [], error: null };
       if (paymentResult.error) throw paymentResult.error;
+      const targetBillIds = Array.from(
+        new Set(
+          carryForwards
+            .map((item) => item.target_bill_id)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      const carryBillItemsResult = targetBillIds.length
+        ? await pagedRead((from, to) =>
+            supabase
+              .from("fee_bill_items")
+              .select("id, bill_id, description, net_amount, amount, discount")
+              .eq("school_id", schoolId)
+              .in("bill_id", targetBillIds)
+              .order("id", { ascending: true })
+              .range(from, to),
+          )
+        : { data: [], error: null };
+      if (carryBillItemsResult.error) throw carryBillItemsResult.error;
+      const carryBillItemIds = (carryBillItemsResult.data || []).map(
+        (item) => item.id,
+      );
+      const carryAllocationsResult = carryBillItemIds.length
+        ? await pagedRead((from, to) =>
+            supabase
+              .from("fee_payment_allocations")
+              .select("fee_bill_item_id, amount")
+              .eq("school_id", schoolId)
+              .in("fee_bill_item_id", carryBillItemIds)
+              .order("id", { ascending: true })
+              .range(from, to),
+          )
+        : { data: [], error: null };
+      if (carryAllocationsResult.error) throw carryAllocationsResult.error;
 
       const concessions =
         (concessionsResult.data ||
@@ -734,6 +769,8 @@ export default function StudentDetailsPage() {
           balance_amount: number | null;
         }>,
         paymentResult.data || [],
+        carryBillItemsResult.data || [],
+        carryAllocationsResult.data || [],
       );
       const carriedForwardAssigned = carryForwards.reduce((total, item) => {
         if (["cancelled", "void"].includes(String(item.status || "").toLowerCase())) {
