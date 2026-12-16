@@ -247,8 +247,7 @@ export default function StudentDetailsPage() {
         createClient(),
         student.school_id,
         studentId,
-        summaryYearId,
-        student.status
+        summaryYearId
       );
     };
 
@@ -607,8 +606,7 @@ export default function StudentDetailsPage() {
     supabase: ReturnType<typeof createClient>,
     schoolId: string,
     studentId: string,
-    academicYearId: string,
-    studentStatus: string | null | undefined
+    academicYearId: string
   ) {
     setFeeSummaryLoading(true);
 
@@ -749,7 +747,6 @@ export default function StudentDetailsPage() {
         (paymentResult.data || []).filter((payment) =>
           billIds.includes(payment.bill_id || ""),
         ),
-        studentStatus === "active" ? new Set([studentId]) : new Set(),
       );
       let concession = 0;
       for (const item of concessions) {

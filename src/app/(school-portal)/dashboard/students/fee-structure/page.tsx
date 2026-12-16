@@ -576,15 +576,9 @@ function FeeStructureReport() {
     for (const bill of visibleBills) {
       studentOfBill.set(bill.id, bill.student_id);
     }
-    const activeStudentIds = new Set(
-      visible
-        .filter(({ student }) => student.status.toLowerCase() === "active")
-        .map(({ student }) => student.id),
-    );
     const feeSummary = summarizeStudentFees(
       visibleBills,
       payments,
-      activeStudentIds,
     );
     const assignedByStudent = feeSummary.assignedByStudent;
     const paidTotalByStudent = feeSummary.collectedByStudent;
@@ -1298,10 +1292,10 @@ function FeeStructureReport() {
           that category during {yearLabel} — multiple payments are added
           together (for example ₹2,000 in June + ₹2,000 in August shows
           ₹4,000), and categories with no payment show 0. The Concession column
-          lists the concession given for the year. Fee Assigned is the bill
-          total after concessions, Total is the amount actually paid, and
-          Pending Fee is the remaining collectible balance. Inactive students
-          keep their payment history and show no collectible pending fee.
+          lists the concession given for the year. Fee Assigned is before
+          concessions, Total is the amount actually paid, and
+          Pending Fee is the remaining balance, including unpaid amounts for
+          inactive students that may need to be carried forward.
         </p>
       </div>
     </div>

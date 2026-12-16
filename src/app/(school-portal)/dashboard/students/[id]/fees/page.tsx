@@ -2234,7 +2234,7 @@ export default function FeesPage() {
 
   const outstandingByBillId = useMemo(() => {
     const map = new Map<string, number>();
-    const feeSummary = summarizeStudentFees(bills, payments, new Set());
+    const feeSummary = summarizeStudentFees(bills, payments);
     const paidByBillId = new Map<string, number>();
     for (const payment of payments) {
       if (!payment.bill_id) continue;
@@ -2300,7 +2300,6 @@ export default function FeesPage() {
   const feeSummaryForVisibleBills = summarizeStudentFees(
     visibleBills,
     payments,
-    new Set(),
   );
   const visibleTotalBilled = feeSummaryForVisibleBills.assigned;
   const visibleTotalPaid = feeSummaryForVisibleBills.collected;

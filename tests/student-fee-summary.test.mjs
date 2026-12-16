@@ -5,7 +5,7 @@ import {
   summarizeStudentFees,
 } from "../src/lib/fees/student-fee-summary.ts";
 
-test("uses payment records, includes carried-forward outstanding, and excludes cancelled bills", () => {
+test("uses payment records and includes carried-forward and inactive outstanding", () => {
   const result = summarizeStudentFees(
     [
       { id: "paid", student_id: "active", status: "unpaid", total_amount: 100, paid_amount: 20, balance_amount: 80 },
@@ -17,15 +17,15 @@ test("uses payment records, includes carried-forward outstanding, and excludes c
       { bill_id: "paid", amount: 25 },
       { bill_id: "cancelled", amount: 30 },
     ],
-    new Set(["active"]),
   );
 
   assert.equal(result.assigned, 190);
   assert.equal(result.collected, 35);
-  assert.equal(result.pending, 125);
+  assert.equal(result.pending, 155);
   assert.deepEqual(result.billIds, new Set(["paid", "forward", "inactive"]));
   assert.equal(result.outstandingByBillId.get("paid"), 75);
   assert.equal(result.pendingByStudent.get("active"), 125);
+  assert.equal(result.pendingByStudent.get("inactive"), 30);
 });
 
 test("reconciles pending fee from receipts when the stored bill balance is stale", () => {
@@ -40,7 +40,6 @@ test("reconciles pending fee from receipts when the stored bill balance is stale
       },
     ],
     [{ bill_id: "last-year-bill", amount: 4000 }],
-    new Set(["student"]),
   );
 
   assert.equal(result.assigned, 13000);
@@ -63,7 +62,6 @@ test("pending matches gross assigned minus receipts and concessions", () => {
       },
     ],
     [{ bill_id: "bill", amount: 2000 }],
-    new Set(["student"]),
   );
 
   assert.equal(result.pending, grossAssigned - 2000 - concession);
@@ -88,7 +86,6 @@ test("uses bill paid totals only for bills without receipt records", () => {
       },
     ],
     [{ bill_id: "receipt-bill", amount: 10 }],
-    new Set(["student"]),
   );
 
   assert.equal(result.assigned, 150);
@@ -103,7 +100,6 @@ test("falls back to bill paid totals when no payment record exists", () => {
       { id: "two", student_id: "a", total_amount: 10.2, paid_amount: 2.2, balance_amount: 8 },
     ],
     [],
-    new Set(["a"]),
   );
 
   assert.equal(result.collected, 7.3);

@@ -669,17 +669,12 @@ export default function StudentsPage() {
 
   const feeTotals = useMemo(() => {
     const studentIds = new Set(filteredStudents.map((student) => student.id));
-    const activeStudentIds = new Set(
-      filteredStudents
-        .filter((student) => student.status === "active")
-        .map((student) => student.id),
-    );
     const billsOfYear = yearBills.filter(
       (bill) =>
         bill.academic_year_id === feeYearId &&
         studentIds.has(bill.student_id),
     );
-    const summary = summarizeStudentFees(billsOfYear, yearPayments, activeStudentIds);
+    const summary = summarizeStudentFees(billsOfYear, yearPayments);
 
     let concession = 0;
     for (const item of yearConcessions) {
@@ -1414,20 +1409,18 @@ export default function StudentsPage() {
                       ? sectionMap.get(yearClass.section_id)
                       : null;
 
-                    const outstanding = student.status === "active"
-                      ? yearBills
-                          .filter(
-                            (bill) =>
-                              bill.student_id === student.id &&
-                              bill.academic_year_id === feeYearId,
-                          )
-                          .reduce(
-                            (sum, bill) =>
-                              sum +
-                              (feeTotals.outstandingByBillId.get(bill.id) || 0),
-                            0,
-                          )
-                      : 0;
+                    const outstanding = yearBills
+                      .filter(
+                        (bill) =>
+                          bill.student_id === student.id &&
+                          bill.academic_year_id === feeYearId,
+                      )
+                      .reduce(
+                        (sum, bill) =>
+                          sum +
+                          (feeTotals.outstandingByBillId.get(bill.id) || 0),
+                        0,
+                      );
                     const selected = selectedStudentIds.includes(student.id);
 
                     return (
