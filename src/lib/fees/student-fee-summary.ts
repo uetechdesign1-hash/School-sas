@@ -243,10 +243,7 @@ export function summarizeStudentFees(
     );
     outstandingByBillId.set(bill.id, round2(outstanding));
 
-    if (
-      activeStudentIds.has(studentId) &&
-      (bill.status || "").toLowerCase() !== "carried_forward"
-    ) {
+    if (activeStudentIds.has(studentId)) {
       pendingByStudent.set(
         studentId,
         round2((pendingByStudent.get(studentId) || 0) + outstanding),

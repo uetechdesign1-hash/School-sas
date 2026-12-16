@@ -5,7 +5,7 @@ import {
   summarizeStudentFees,
 } from "../src/lib/fees/student-fee-summary.ts";
 
-test("uses payment records and excludes cancelled and carried-forward balances", () => {
+test("uses payment records, includes carried-forward outstanding, and excludes cancelled bills", () => {
   const result = summarizeStudentFees(
     [
       { id: "paid", student_id: "active", status: "unpaid", total_amount: 100, paid_amount: 20, balance_amount: 80 },
@@ -22,9 +22,10 @@ test("uses payment records and excludes cancelled and carried-forward balances",
 
   assert.equal(result.assigned, 190);
   assert.equal(result.collected, 35);
-  assert.equal(result.pending, 75);
+  assert.equal(result.pending, 125);
   assert.deepEqual(result.billIds, new Set(["paid", "forward", "inactive"]));
   assert.equal(result.outstandingByBillId.get("paid"), 75);
+  assert.equal(result.pendingByStudent.get("active"), 125);
 });
 
 test("reconciles pending fee from receipts when the stored bill balance is stale", () => {
