@@ -147,6 +147,10 @@ export default function FeeStructurePage() {
     useState(true);
   const [creatingAcademicYear, setCreatingAcademicYear] =
     useState(false);
+  const [editingAcademicYearId, setEditingAcademicYearId] =
+    useState<string | null>(null);
+  const [settingCurrentYearId, setSettingCurrentYearId] =
+    useState<string | null>(null);
 
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryDescription, setNewCategoryDescription] =
@@ -158,6 +162,7 @@ export default function FeeStructurePage() {
 
   const [academicYearId, setAcademicYearId] = useState("");
   const [classId, setClassId] = useState("");
+  const [applyToAllClasses, setApplyToAllClasses] = useState(true);
   const [structureName, setStructureName] = useState("");
   const [active, setActive] = useState(true);
   const [items, setItems] = useState<FeeItem[]>([emptyItem()]);
@@ -338,6 +343,7 @@ export default function FeeStructurePage() {
     setEditingId(null);
     setAcademicYearId(currentYear?.id || "");
     setClassId("");
+    setApplyToAllClasses(true);
     setStructureName("");
     setActive(true);
     setItems([emptyItem()]);
@@ -418,6 +424,7 @@ export default function FeeStructurePage() {
     setEditingId(structure.id);
     setAcademicYearId(structure.academic_year_id);
     setClassId(structure.class_id || "");
+    setApplyToAllClasses(structure.class_id === null);
     setStructureName(structure.name);
     setActive(structure.active);
 
@@ -445,6 +452,133 @@ export default function FeeStructurePage() {
       top: 0,
       behavior: "smooth",
     });
+  }
+
+  function startEditAcademicYear(year: AcademicYear) {
+    setEditingAcademicYearId(year.id);
+    setNewAcademicYearName(year.name);
+    setNewAcademicYearStartDate(year.start_date);
+    setNewAcademicYearEndDate(year.end_date);
+    setNewAcademicYearCurrent(year.is_current);
+    setShowAcademicYearForm(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+  }
+
+  function openNewAcademicYearForm() {
+    setEditingAcademicYearId(null);
+    setNewAcademicYearName("");
+    setNewAcademicYearStartDate("");
+    setNewAcademicYearEndDate("");
+    setNewAcademicYearCurrent(true);
+    setShowAcademicYearForm(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+  }
+
+  function closeAcademicYearForm() {
+    setEditingAcademicYearId(null);
+    setShowAcademicYearForm(false);
+  }
+
+  async function handleSaveAcademicYear() {
+    setErrorMessage("");
+    setSuccessMessage("");
+
+    const name = newAcademicYearName.trim();
+    if (!schoolId) {
+      setErrorMessage("School information is missing.");
+      return;
+    }
+    if (!name) {
+      setErrorMessage("Please enter an academic year name.");
+      return;
+    }
+    if (!newAcademicYearStartDate || !newAcademicYearEndDate) {
+      setErrorMessage("Please select both the start date and end date.");
+      return;
+    }
+    if (newAcademicYearEndDate < newAcademicYearStartDate) {
+      setErrorMessage("Academic year end date cannot be before the start date.");
+      return;
+    }
+
+    if (!editingAcademicYearId) {
+      await handleCreateAcademicYear();
+      return;
+    }
+
+    try {
+      setCreatingAcademicYear(true);
+      const { data: duplicate, error: duplicateError } = await supabase
+        .from("academic_years")
+        .select("id")
+        .eq("school_id", schoolId)
+        .ilike("name", name)
+        .neq("id", editingAcademicYearId)
+        .limit(1)
+        .maybeSingle();
+      if (duplicateError) throw duplicateError;
+      if (duplicate) {
+        throw new Error("An academic year with this name already exists.");
+      }
+
+      const { error } = await supabase
+        .from("academic_years")
+        .update({
+          name,
+          start_date: newAcademicYearStartDate,
+          end_date: newAcademicYearEndDate,
+        })
+        .eq("id", editingAcademicYearId)
+        .eq("school_id", schoolId);
+      if (error) throw error;
+
+      setSuccessMessage(`Academic year "${name}" updated.`);
+      setShowAcademicYearForm(false);
+      setEditingAcademicYearId(null);
+      setNewAcademicYearName("");
+      setNewAcademicYearStartDate("");
+      setNewAcademicYearEndDate("");
+      setNewAcademicYearCurrent(true);
+      await loadPage();
+    } catch (error) {
+      console.error("ACADEMIC YEAR SAVE ERROR:", error);
+      setErrorMessage(
+        supabaseErrorMessage(error, "Unable to save academic year."),
+      );
+    } finally {
+      setCreatingAcademicYear(false);
+    }
+  }
+
+  async function handleSetCurrentAcademicYear(year: AcademicYear) {
+    if (!window.confirm(`Set "${year.name}" as the current academic year?`)) {
+      return;
+    }
+
+    try {
+      setSettingCurrentYearId(year.id);
+      setErrorMessage("");
+      setSuccessMessage("");
+      const { error } = await supabase.rpc("set_academic_year_current", {
+        p_school_id: schoolId,
+        p_academic_year_id: year.id,
+      });
+      if (error) throw error;
+
+      setAcademicYears((current) =>
+        current.map((item) => ({ ...item, is_current: item.id === year.id })),
+      );
+      setSuccessMessage(`"${year.name}" is now the current academic year.`);
+    } catch (error) {
+      console.error("SET CURRENT ACADEMIC YEAR ERROR:", error);
+      setErrorMessage(
+        supabaseErrorMessage(error, "Unable to set current academic year."),
+      );
+    } finally {
+      setSettingCurrentYearId(null);
+    }
   }
 
   async function handleCreateAcademicYear() {
@@ -480,8 +614,6 @@ export default function FeeStructurePage() {
     try {
       setCreatingAcademicYear(true);
 
-      // If this is the current year, clear the previous current flag
-      // first. This keeps the data consistent with the table design.
       if (newAcademicYearCurrent) {
         const { error: clearCurrentError } = await supabase
           .from("academic_years")
@@ -503,9 +635,7 @@ export default function FeeStructurePage() {
           end_date: newAcademicYearEndDate,
           is_current: newAcademicYearCurrent,
         })
-        .select(
-          "id, name, start_date, end_date, is_current",
-        )
+        .select("id, name, start_date, end_date, is_current")
         .single();
 
       if (error) {
@@ -528,16 +658,14 @@ export default function FeeStructurePage() {
       setNewAcademicYearStartDate("");
       setNewAcademicYearEndDate("");
       setNewAcademicYearCurrent(true);
+      setEditingAcademicYearId(null);
       setShowAcademicYearForm(false);
 
       setSuccessMessage(
         `Academic year "${created.name}" created successfully.`,
       );
     } catch (error) {
-      console.error(
-        "ACADEMIC YEAR CREATE ERROR:",
-        error,
-      );
+      console.error("ACADEMIC YEAR CREATE ERROR:", error);
 
       setErrorMessage(
         supabaseErrorMessage(
@@ -860,9 +988,12 @@ export default function FeeStructurePage() {
       return;
     }
 
-    if (classId && !classes.some((item) => item.id === classId)) {
+    if (
+      !applyToAllClasses &&
+      (!classId || !classes.some((item) => item.id === classId))
+    ) {
       setErrorMessage(
-        "The selected class is not available for this school.",
+        "Select a class or enable Apply to all classes.",
       );
       return;
     }
@@ -933,7 +1064,7 @@ export default function FeeStructurePage() {
           .from("fee_structures")
           .update({
             academic_year_id: academicYearId,
-            class_id: classId || null,
+            class_id: applyToAllClasses ? null : classId || null,
             name: structureName.trim(),
             active,
           })
@@ -970,7 +1101,7 @@ export default function FeeStructurePage() {
             .insert({
               school_id: schoolId,
               academic_year_id: academicYearId,
-              class_id: classId || null,
+              class_id: applyToAllClasses ? null : classId || null,
               name: structureName.trim(),
               active,
             })
@@ -1035,7 +1166,7 @@ export default function FeeStructurePage() {
         ? await syncAssignedBillsToStructure(structureId, validItems, previousMandatory)
         : { updatedBills: 0, updatedLines: 0, protectedLines: 0 };
       const assignmentResult = await assignMandatoryFeesToClass(structureId, validItems, {
-        classId: classId || null,
+        classId: applyToAllClasses ? null : classId || null,
         academicYearId,
         structureName: structureName.trim(),
       });
@@ -1354,7 +1485,7 @@ export default function FeeStructurePage() {
 
                     <button
                       type="button"
-                      onClick={() => setShowAcademicYearForm(true)}
+                      onClick={openNewAcademicYearForm}
                       className="text-xs font-semibold text-blue-600 hover:text-blue-700"
                     >
                       + New Year
@@ -1400,15 +1531,32 @@ export default function FeeStructurePage() {
                     Class
                   </label>
 
+                  <label className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={applyToAllClasses}
+                      onChange={(event) => {
+                        const applyToAll = event.target.checked;
+                        setApplyToAllClasses(applyToAll);
+                        setClassId(
+                          applyToAll ? "" : classes[0]?.id || "",
+                        );
+                      }}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    Apply this structure to all classes
+                  </label>
+
                   <select
                     value={classId}
                     onChange={(event) =>
                       setClassId(event.target.value)
                     }
+                    disabled={applyToAllClasses}
                     className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   >
                     <option value="">
-                      All Classes
+                      {applyToAllClasses ? "All Classes" : "Select a class"}
                     </option>
 
                     {classes.map((schoolClass) => (
@@ -1420,6 +1568,10 @@ export default function FeeStructurePage() {
                       </option>
                     ))}
                   </select>
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Fee amounts and frequencies below stay editable. When enabled,
+                    the same structure is used for every class.
+                  </p>
                 </div>
 
                 <div>
@@ -1474,7 +1626,9 @@ export default function FeeStructurePage() {
                   <div className="mb-4 flex items-start justify-between gap-4">
                     <div>
                       <h3 className="font-bold text-slate-900">
-                        Create Academic Year
+                        {editingAcademicYearId
+                          ? "Edit Academic Year"
+                          : "Create Academic Year"}
                       </h3>
                       <p className="mt-1 text-xs text-slate-500">
                         Example: 2026-2027 with its start and end dates.
@@ -1483,7 +1637,7 @@ export default function FeeStructurePage() {
 
                     <button
                       type="button"
-                      onClick={() => setShowAcademicYearForm(false)}
+                      onClick={closeAcademicYearForm}
                       className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                     >
                       Close
@@ -1539,29 +1693,40 @@ export default function FeeStructurePage() {
 
                     <div className="flex flex-col justify-end gap-3">
                       <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={newAcademicYearCurrent}
-                          onChange={(event) =>
-                            setNewAcademicYearCurrent(
-                              event.target.checked,
-                            )
-                          }
-                          className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                        />
-
-                        Current academic year
+                        {editingAcademicYearId ? (
+                          <span>
+                            Set the current year from the Academic Years list.
+                          </span>
+                        ) : (
+                          <>
+                            <input
+                              type="checkbox"
+                              checked={newAcademicYearCurrent}
+                              onChange={(event) =>
+                                setNewAcademicYearCurrent(
+                                  event.target.checked,
+                                )
+                              }
+                              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                            />
+                            Current academic year
+                          </>
+                        )}
                       </label>
 
                       <button
                         type="button"
-                        onClick={handleCreateAcademicYear}
+                        onClick={handleSaveAcademicYear}
                         disabled={creatingAcademicYear}
                         className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                       >
                         {creatingAcademicYear
-                          ? "Creating..."
-                          : "Create Academic Year"}
+                          ? editingAcademicYearId
+                            ? "Saving..."
+                            : "Creating..."
+                          : editingAcademicYearId
+                            ? "Save Academic Year"
+                            : "Create Academic Year"}
                       </button>
                     </div>
                   </div>
@@ -1904,7 +2069,7 @@ export default function FeeStructurePage() {
 
               <button
                 type="button"
-                onClick={() => setShowAcademicYearForm(true)}
+                onClick={openNewAcademicYearForm}
                 className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-100"
               >
                 + Add Academic Year
@@ -1917,7 +2082,7 @@ export default function FeeStructurePage() {
                   No academic years created yet.
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Create 2026-2027 or your school's current academic year.
+                  Create 2026-2027 or your school&apos;s current academic year.
                 </p>
               </div>
             ) : (
@@ -1942,6 +2107,27 @@ export default function FeeStructurePage() {
                     <p className="mt-1 text-xs text-slate-500">
                       {year.start_date} â†’ {year.end_date}
                     </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditAcademicYear(year)}
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        Edit Year
+                      </button>
+                      {!year.is_current && (
+                        <button
+                          type="button"
+                          onClick={() => void handleSetCurrentAcademicYear(year)}
+                          disabled={settingCurrentYearId !== null}
+                          className="rounded-lg border border-green-200 bg-white px-3 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-50 disabled:opacity-60"
+                        >
+                          {settingCurrentYearId === year.id
+                            ? "Setting..."
+                            : "Set as Current"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
