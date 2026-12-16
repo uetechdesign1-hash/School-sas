@@ -718,6 +718,7 @@ export default function StudentsPage() {
       collected: summary.collected,
       pending: summary.pending,
       concession,
+      outstandingByBillId: summary.outstandingByBillId,
     };
   }, [
     yearBills,
@@ -1412,8 +1413,17 @@ export default function StudentsPage() {
 
                     const outstanding = student.status === "active"
                       ? yearBills
-                          .filter((bill) => bill.student_id === student.id && bill.academic_year_id === feeYearId)
-                          .reduce((sum, bill) => sum + Math.max(Number(bill.balance_amount || 0), 0), 0)
+                          .filter(
+                            (bill) =>
+                              bill.student_id === student.id &&
+                              bill.academic_year_id === feeYearId,
+                          )
+                          .reduce(
+                            (sum, bill) =>
+                              sum +
+                              (feeTotals.outstandingByBillId.get(bill.id) || 0),
+                            0,
+                          )
                       : 0;
                     const selected = selectedStudentIds.includes(student.id);
 

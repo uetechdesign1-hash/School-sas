@@ -12,6 +12,7 @@ import {
   IndianRupee,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
 
 type Student = {
   id: string;
@@ -565,49 +566,29 @@ function FeeStructureReport() {
 
     // Bills of the selected academic year for the shown students only.
     const visibleIds = new Set(visible.map((entry) => entry.student.id));
-    const studentById = new Map(students.map((student) => [student.id, student]));
     const studentOfBill = new Map<string, string>();
-    const assignedByStudent = new Map<string, number>();
-    const billedPaidByStudent = new Map<string, number>();
-    const pendingByStudent = new Map<string, number>();
-    for (const bill of bills) {
-      if ((bill.status || "").toLowerCase() === "cancelled") continue;
-      if (bill.academic_year_id !== year.id) continue;
-      if (!visibleIds.has(bill.student_id)) continue;
+    const visibleBills = bills.filter(
+      (bill) =>
+        (bill.status || "").toLowerCase() !== "cancelled" &&
+        bill.academic_year_id === year.id &&
+        visibleIds.has(bill.student_id),
+    );
+    for (const bill of visibleBills) {
       studentOfBill.set(bill.id, bill.student_id);
-      assignedByStudent.set(
-        bill.student_id,
-        round2((assignedByStudent.get(bill.student_id) || 0) + Number(bill.total_amount || 0)),
-      );
-      billedPaidByStudent.set(
-        bill.student_id,
-        round2((billedPaidByStudent.get(bill.student_id) || 0) + Number(bill.paid_amount || 0)),
-      );
-      if (
-        studentById.get(bill.student_id)?.status?.toLowerCase() === "active" &&
-        (bill.status || "").toLowerCase() !== "carried_forward"
-      ) {
-        pendingByStudent.set(
-          bill.student_id,
-          round2((pendingByStudent.get(bill.student_id) || 0) + Math.max(Number(bill.balance_amount || 0), 0)),
-        );
-      }
     }
-
-    const receiptPaidByStudent = new Map<string, number>();
-    for (const payment of payments) {
-      if (!payment.bill_id) continue;
-      const studentId = studentOfBill.get(payment.bill_id);
-      if (!studentId) continue;
-      receiptPaidByStudent.set(
-        studentId,
-        round2((receiptPaidByStudent.get(studentId) || 0) + Number(payment.amount || 0)),
-      );
-    }
-    const paidTotalByStudent = new Map(billedPaidByStudent);
-    for (const [studentId, receiptTotal] of receiptPaidByStudent) {
-      paidTotalByStudent.set(studentId, receiptTotal);
-    }
+    const activeStudentIds = new Set(
+      visible
+        .filter(({ student }) => student.status.toLowerCase() === "active")
+        .map(({ student }) => student.id),
+    );
+    const feeSummary = summarizeStudentFees(
+      visibleBills,
+      payments,
+      activeStudentIds,
+    );
+    const assignedByStudent = feeSummary.assignedByStudent;
+    const paidTotalByStudent = feeSummary.collectedByStudent;
+    const pendingByStudent = feeSummary.pendingByStudent;
 
     const keyOfItem = (item: FeeBillItem) =>
       item.fee_category_id

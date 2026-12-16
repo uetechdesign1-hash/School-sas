@@ -20,12 +20,59 @@ test("uses payment records and excludes cancelled and carried-forward balances",
     new Set(["active"]),
   );
 
-  assert.deepEqual(result, {
-    assigned: 190,
-    collected: 35,
-    pending: 80,
-    billIds: new Set(["paid", "forward", "inactive"]),
-  });
+  assert.equal(result.assigned, 190);
+  assert.equal(result.collected, 35);
+  assert.equal(result.pending, 75);
+  assert.deepEqual(result.billIds, new Set(["paid", "forward", "inactive"]));
+  assert.equal(result.outstandingByBillId.get("paid"), 75);
+});
+
+test("reconciles pending fee from receipts when the stored bill balance is stale", () => {
+  const result = summarizeStudentFees(
+    [
+      {
+        id: "last-year-bill",
+        student_id: "student",
+        total_amount: 13000,
+        paid_amount: 4000,
+        balance_amount: 0,
+      },
+    ],
+    [{ bill_id: "last-year-bill", amount: 4000 }],
+    new Set(["student"]),
+  );
+
+  assert.equal(result.assigned, 13000);
+  assert.equal(result.collected, 4000);
+  assert.equal(result.pending, 9000);
+  assert.equal(result.outstandingByBillId.get("last-year-bill"), 9000);
+});
+
+test("uses bill paid totals only for bills without receipt records", () => {
+  const result = summarizeStudentFees(
+    [
+      {
+        id: "legacy-bill",
+        student_id: "student",
+        total_amount: 100,
+        paid_amount: 20,
+        balance_amount: 0,
+      },
+      {
+        id: "receipt-bill",
+        student_id: "student",
+        total_amount: 50,
+        paid_amount: 0,
+        balance_amount: 50,
+      },
+    ],
+    [{ bill_id: "receipt-bill", amount: 10 }],
+    new Set(["student"]),
+  );
+
+  assert.equal(result.assigned, 150);
+  assert.equal(result.collected, 30);
+  assert.equal(result.pending, 120);
 });
 
 test("falls back to bill paid totals when no payment record exists", () => {

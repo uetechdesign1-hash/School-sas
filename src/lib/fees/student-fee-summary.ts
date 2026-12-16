@@ -1,6 +1,6 @@
 type FeeBill = {
   id: string;
-  student_id: string;
+  student_id?: string;
   status?: string | null;
   total_amount: number | null;
   paid_amount: number | null;
@@ -8,7 +8,7 @@ type FeeBill = {
 };
 
 type FeePayment = {
-  bill_id: string | null;
+  bill_id?: string | null;
   amount: number | null;
 };
 
@@ -197,57 +197,81 @@ export function summarizeStudentFees(
   );
   const billIds = new Set(eligibleBills.map((bill) => bill.id));
   const studentByBill = new Map(
-    eligibleBills.map((bill) => [bill.id, bill.student_id]),
+    eligibleBills.map((bill) => [bill.id, bill.student_id || bill.id]),
   );
-  const paidByStudent = new Map<string, number>();
-  const receiptPaidByStudent = new Map<string, number>();
+  const receiptPaidByBill = new Map<string, number>();
+  const receiptCountByBill = new Map<string, number>();
+  const assignedByStudent = new Map<string, number>();
+  const collectedByStudent = new Map<string, number>();
+  const pendingByStudent = new Map<string, number>();
+  const outstandingByBillId = new Map<string, number>();
 
   let assigned = 0;
-  let pending = 0;
-
-  for (const bill of eligibleBills) {
-    assigned = round2(assigned + Number(bill.total_amount || 0));
-    paidByStudent.set(
-      bill.student_id,
-      round2(
-        (paidByStudent.get(bill.student_id) || 0) +
-          Number(bill.paid_amount || 0),
-      ),
-    );
-
-    if (
-      activeStudentIds.has(bill.student_id) &&
-      (bill.status || "").toLowerCase() !== "carried_forward"
-    ) {
-      pending = round2(
-        pending + Math.max(Number(bill.balance_amount || 0), 0),
-      );
-    }
-  }
 
   for (const payment of payments) {
     if (!payment.bill_id) continue;
     const studentId = studentByBill.get(payment.bill_id);
     if (!studentId) continue;
-    receiptPaidByStudent.set(
-      studentId,
+    receiptPaidByBill.set(
+      payment.bill_id,
       round2(
-        (receiptPaidByStudent.get(studentId) || 0) +
+        (receiptPaidByBill.get(payment.bill_id) || 0) +
           Number(payment.amount || 0),
       ),
     );
+    receiptCountByBill.set(
+      payment.bill_id,
+      (receiptCountByBill.get(payment.bill_id) || 0) + 1,
+    );
   }
 
-  for (const [studentId, amount] of receiptPaidByStudent) {
-    paidByStudent.set(studentId, amount);
+  for (const bill of eligibleBills) {
+    const studentId = bill.student_id || bill.id;
+    const total = Number(bill.total_amount || 0);
+    const paid = receiptCountByBill.has(bill.id)
+      ? receiptPaidByBill.get(bill.id) || 0
+      : Number(bill.paid_amount || 0);
+    const outstanding = Math.max(total - paid, 0);
+    assigned = round2(assigned + total);
+    assignedByStudent.set(
+      studentId,
+      round2((assignedByStudent.get(studentId) || 0) + total),
+    );
+    collectedByStudent.set(
+      studentId,
+      round2((collectedByStudent.get(studentId) || 0) + paid),
+    );
+    outstandingByBillId.set(bill.id, round2(outstanding));
+
+    if (
+      activeStudentIds.has(studentId) &&
+      (bill.status || "").toLowerCase() !== "carried_forward"
+    ) {
+      pendingByStudent.set(
+        studentId,
+        round2((pendingByStudent.get(studentId) || 0) + outstanding),
+      );
+    }
   }
 
   return {
     assigned,
     collected: round2(
-      [...paidByStudent.values()].reduce((total, amount) => total + amount, 0),
+      [...collectedByStudent.values()].reduce(
+        (total, amount) => total + amount,
+        0,
+      ),
     ),
-    pending,
+    pending: round2(
+      [...pendingByStudent.values()].reduce(
+        (total, amount) => total + amount,
+        0,
+      ),
+    ),
     billIds,
+    assignedByStudent,
+    collectedByStudent,
+    pendingByStudent,
+    outstandingByBillId,
   };
 }

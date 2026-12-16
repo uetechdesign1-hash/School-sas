@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
+import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
 import { loadBillClassLabels } from "@/lib/students/enrollment-history";
 import { applyCarryForwardToBill, ensureCarryForwardRecords } from "@/lib/fees/year-bill";
 import { isCarryForwardDescription } from "@/lib/fees/carry-forward";
@@ -2233,14 +2234,36 @@ export default function FeesPage() {
 
   const outstandingByBillId = useMemo(() => {
     const map = new Map<string, number>();
+    const feeSummary = summarizeStudentFees(bills, payments, new Set());
+    const paidByBillId = new Map<string, number>();
+    for (const payment of payments) {
+      if (!payment.bill_id) continue;
+      paidByBillId.set(
+        payment.bill_id,
+        (paidByBillId.get(payment.bill_id) || 0) + Number(payment.amount || 0),
+      );
+    }
+    const allocatedByBillId = new Map<string, number>();
+    for (const allocation of paymentAllocations) {
+      if (!allocation.bill_id) continue;
+      allocatedByBillId.set(
+        allocation.bill_id,
+        (allocatedByBillId.get(allocation.bill_id) || 0) +
+          Number(allocation.amount || 0),
+      );
+    }
     if ((selectedStudent?.status || "active").toLowerCase() !== "active") {
       for (const bill of bills) map.set(bill.id, 0);
       return map;
     }
     for (const bill of bills) {
+      if ((bill.status || "").toLowerCase() === "cancelled") {
+        map.set(bill.id, 0);
+        continue;
+      }
       const items = billItems.filter((item) => item.bill_id === bill.id);
       if (items.length === 0) {
-        map.set(bill.id, Math.max(Number(bill.balance_amount || 0), 0));
+        map.set(bill.id, feeSummary.outstandingByBillId.get(bill.id) || 0);
         continue;
       }
       let due = 0;
@@ -2248,10 +2271,25 @@ export default function FeesPage() {
         const net = Number(item.net_amount ?? (Number(item.amount || 0) - Number(item.discount || 0)));
         due += Math.max(net - (paidByItemId.get(item.id) || 0), 0);
       }
-      map.set(bill.id, Math.max(Number(due.toFixed(2)), 0));
+      const unallocatedPayments = Math.max(
+        (paidByBillId.get(bill.id) || 0) -
+          (allocatedByBillId.get(bill.id) || 0),
+        0,
+      );
+      map.set(
+        bill.id,
+        Math.max(Number((due - unallocatedPayments).toFixed(2)), 0),
+      );
     }
     return map;
-  }, [bills, billItems, paidByItemId, selectedStudent?.status]);
+  }, [
+    bills,
+    billItems,
+    payments,
+    paymentAllocations,
+    paidByItemId,
+    selectedStudent?.status,
+  ]);
 
   const visibleBills = useMemo(
     () => selectedAcademicYearId
@@ -2259,10 +2297,15 @@ export default function FeesPage() {
       : bills,
     [bills, selectedAcademicYearId],
   );
-  const visibleTotalBilled = visibleBills.reduce((sum, bill) => sum + Number(bill.total_amount || 0), 0);
-  const visibleTotalPaid = visibleBills.reduce((sum, bill) => sum + Number(bill.paid_amount || 0), 0);
+  const feeSummaryForVisibleBills = summarizeStudentFees(
+    visibleBills,
+    payments,
+    new Set(),
+  );
+  const visibleTotalBilled = feeSummaryForVisibleBills.assigned;
+  const visibleTotalPaid = feeSummaryForVisibleBills.collected;
   const visibleTotalOutstanding = visibleBills.reduce(
-    (sum, bill) => sum + Number(outstandingByBillId.get(bill.id) ?? bill.balance_amount ?? 0),
+    (sum, bill) => sum + Number(outstandingByBillId.get(bill.id) || 0),
     0,
   );
 
