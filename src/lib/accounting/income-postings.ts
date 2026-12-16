@@ -8,6 +8,9 @@ type Journal = {
   id: string;
   entry_date: string;
   reference_id: string | null;
+  source_table?: string | null;
+  source_record_id?: string | null;
+  reference_type?: string | null;
 };
 
 type JournalLine = {
@@ -29,6 +32,12 @@ type TransactionEntry = {
   credit: number | string | null;
 };
 
+type FeePayment = {
+  id: string;
+  payment_date: string;
+  amount: number | string | null;
+};
+
 export type IncomePosting = {
   kind: "income";
   accountName: string;
@@ -45,6 +54,7 @@ export function buildIncomePostings(
   accounts: Account[],
   journals: Journal[],
   journalLines: JournalLine[],
+  feePayments: FeePayment[],
   transactions: Transaction[],
   transactionEntries: TransactionEntry[],
   supersededTransactionIds: ReadonlySet<string>,
@@ -52,17 +62,46 @@ export function buildIncomePostings(
   const postings: IncomePosting[] = [];
   const accountById = new Map(accounts.map((account) => [account.id, account]));
   const journalById = new Map(journals.map((journal) => [journal.id, journal]));
+  const feePaymentIds = new Set(feePayments.map((payment) => payment.id));
+  const feePaymentJournalIds = new Set(
+    journals
+      .filter(
+        (journal) =>
+          journal.reference_type?.toLowerCase() === "fee_payment" ||
+          journal.source_table?.toLowerCase() === "fee_payments" ||
+          (journal.reference_id !== null &&
+            feePaymentIds.has(journal.reference_id)) ||
+          (journal.source_record_id !== null &&
+            journal.source_record_id !== undefined &&
+            feePaymentIds.has(journal.source_record_id)),
+      )
+      .map((journal) => journal.id),
+  );
   const journalReferenceIds = new Set(
     journals
       .map((journal) => journal.reference_id)
       .filter((id): id is string => Boolean(id)),
   );
 
+  // Receipt records keep fee income accurate even when an accounting journal is stale.
+  for (const payment of feePayments) {
+    const amount = toAmount(payment.amount);
+    if (!payment.payment_date || amount === 0) continue;
+    postings.push({
+      kind: "income",
+      accountName: "Student Fees",
+      entryId: payment.id,
+      date: payment.payment_date,
+      amount,
+    });
+  }
+
   for (const line of journalLines) {
     const journal = journalById.get(line.journal_entry_id);
     const account = accountById.get(line.account_id);
     if (
       !journal ||
+      feePaymentJournalIds.has(journal.id) ||
       !account ||
       account.account_type.toLowerCase() !== "income"
     ) {
@@ -85,6 +124,7 @@ export function buildIncomePostings(
   );
   for (const entry of transactionEntries) {
     if (
+      feePaymentIds.has(entry.transaction_id) ||
       journalReferenceIds.has(entry.transaction_id) ||
       supersededTransactionIds.has(entry.transaction_id)
     ) {

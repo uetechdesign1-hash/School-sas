@@ -12,8 +12,72 @@ type FeePayment = {
   amount: number | null;
 };
 
+type CarryForward = {
+  source_bill_id: string | null;
+  amount: number | null;
+  paid_amount?: number | null;
+  status: string | null;
+};
+
 function round2(value: number) {
   return Math.round(value * 100) / 100;
+}
+
+export function calculateCarriedForwardAmount(
+  carryForwards: CarryForward[],
+  bills: FeeBill[],
+  payments: FeePayment[],
+) {
+  const billById = new Map(bills.map((bill) => [bill.id, bill]));
+  const paidByBill = new Map<string, number>();
+  const paymentCountByBill = new Map<string, number>();
+
+  for (const payment of payments) {
+    if (!payment.bill_id) continue;
+    paidByBill.set(
+      payment.bill_id,
+      (paidByBill.get(payment.bill_id) || 0) + Number(payment.amount || 0),
+    );
+    paymentCountByBill.set(
+      payment.bill_id,
+      (paymentCountByBill.get(payment.bill_id) || 0) + 1,
+    );
+  }
+
+  const carryBySourceBill = new Map<string, number>();
+  let unlinkedCarry = 0;
+  for (const carry of carryForwards) {
+    const status = String(carry.status || "").toLowerCase();
+    if (["cancelled", "void", "settled"].includes(status)) continue;
+
+    const amount = Math.max(Number(carry.amount || 0), 0);
+    if (carry.source_bill_id) {
+      carryBySourceBill.set(
+        carry.source_bill_id,
+        (carryBySourceBill.get(carry.source_bill_id) || 0) + amount,
+      );
+    } else {
+      unlinkedCarry += Math.max(amount - Number(carry.paid_amount || 0), 0);
+    }
+  }
+
+  let total = unlinkedCarry;
+  for (const [sourceBillId, carriedAmount] of carryBySourceBill) {
+    const sourceBill = billById.get(sourceBillId);
+    if (!sourceBill || sourceBill.status?.toLowerCase() === "cancelled") {
+      total += carriedAmount;
+      continue;
+    }
+
+    // Receipt rows are authoritative when an old bill balance is stale.
+    const paidAmount = paymentCountByBill.has(sourceBillId)
+      ? paidByBill.get(sourceBillId) || 0
+      : Number(sourceBill.paid_amount || 0);
+    const outstanding = Math.max(Number(sourceBill.total_amount || 0) - paidAmount, 0);
+    total += Math.min(carriedAmount, outstanding);
+  }
+
+  return round2(total);
 }
 
 export function summarizeStudentFees(

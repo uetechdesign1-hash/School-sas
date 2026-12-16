@@ -19,7 +19,10 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { pagedRead } from "@/lib/supabase/paged-read";
-import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
+import {
+  calculateCarriedForwardAmount,
+  summarizeStudentFees,
+} from "@/lib/fees/student-fee-summary";
 
 type StudentStatus =
   | "active"
@@ -103,7 +106,14 @@ export default function StudentsPage() {
     Array<{ student_id: string; bill_id: string | null; amount: number }>
   >([]);
   const [yearCarryForwards, setYearCarryForwards] = useState<
-    Array<{ student_id: string; to_academic_year_id: string; amount: number; status: string | null }>
+    Array<{
+      student_id: string;
+      to_academic_year_id: string;
+      source_bill_id: string | null;
+      amount: number;
+      paid_amount: number;
+      status: string | null;
+    }>
   >([]);
   // "studentId|yearId" -> class derived from the fee structure of that year's bill
   const [billClassByYear, setBillClassByYear] = useState<Map<string, string>>(new Map());
@@ -423,7 +433,7 @@ export default function StudentsPage() {
       const allCarryResult = await pagedRead((from, to) =>
         supabase
           .from("fee_carry_forwards")
-          .select("student_id, to_academic_year_id, amount, status")
+          .select("student_id, to_academic_year_id, source_bill_id, amount, paid_amount, status")
           .eq("school_id", schoolId)
           .order("id", { ascending: true })
           .range(from, to),
@@ -433,7 +443,9 @@ export default function StudentsPage() {
         (allCarryResult.data || []) as Array<{
           student_id: string;
           to_academic_year_id: string;
+          source_bill_id: string | null;
           amount: number;
+          paid_amount: number;
           status: string | null;
         }>,
       );
@@ -582,21 +594,30 @@ export default function StudentsPage() {
       }
     }
 
-    let oldFee = 0;
-    for (const item of yearCarryForwards) {
-      if (
-        item.to_academic_year_id !== feeYearId ||
-        !studentIds.has(item.student_id) ||
-        String(item.status || "").toLowerCase() === "cancelled"
-      ) {
-        continue;
-      }
-      oldFee += Math.max(Number(item.amount || 0), 0);
-    }
+    const oldFee = calculateCarriedForwardAmount(
+      yearCarryForwards.filter(
+        (item) =>
+          item.to_academic_year_id === feeYearId &&
+          studentIds.has(item.student_id),
+      ),
+      yearBills,
+      yearPayments,
+    );
+    const carriedForwardAssigned = yearCarryForwards
+      .filter(
+        (item) =>
+          item.to_academic_year_id === feeYearId &&
+          studentIds.has(item.student_id) &&
+          !["cancelled", "void"].includes(String(item.status || "").toLowerCase()),
+      )
+      .reduce(
+        (total, item) => total + Math.max(Number(item.amount || 0), 0),
+        0,
+      );
 
     // Bill totals already include the carried-forward lines.
     return {
-      overall: Math.max(summary.assigned - oldFee, 0),
+      overall: Math.max(summary.assigned - carriedForwardAssigned, 0),
       oldFee,
       collected: summary.collected,
       pending: summary.pending,

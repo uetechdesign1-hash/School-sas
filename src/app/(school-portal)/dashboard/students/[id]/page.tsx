@@ -21,7 +21,10 @@ import {
 } from "lucide-react";
 import { generateFeeLedgerPDF } from "@/lib/fees/generateFeeLedger";
 import { loadBillClassLabels, loadEnrollmentLabels, enrollmentKey } from "@/lib/students/enrollment-history";
-import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
+import {
+  calculateCarriedForwardAmount,
+  summarizeStudentFees,
+} from "@/lib/fees/student-fee-summary";
 import { pagedRead } from "@/lib/supabase/paged-read";
 
 type Gender =
@@ -631,7 +634,7 @@ export default function StudentDetailsPage() {
         pagedRead((from, to) =>
           supabase
             .from("fee_carry_forwards")
-            .select("amount, status")
+            .select("source_bill_id, amount, paid_amount, status")
             .eq("school_id", schoolId)
             .eq("student_id", studentId)
             .eq("to_academic_year_id", academicYearId)
@@ -664,14 +667,25 @@ export default function StudentDetailsPage() {
         );
       });
       const billIds = yearBills.map((bill) => bill.id);
-      const paymentResult = billIds.length
+      if (carryForwardResult.error) throw carryForwardResult.error;
+      const carryForwards = (carryForwardResult.data || []) as Array<{
+        source_bill_id: string | null;
+        amount: number | null;
+        paid_amount: number | null;
+        status: string | null;
+      }>;
+      const sourceBillIds = carryForwards
+        .map((item) => item.source_bill_id)
+        .filter((id): id is string => Boolean(id));
+      const paymentBillIds = Array.from(new Set([...billIds, ...sourceBillIds]));
+      const paymentResult = paymentBillIds.length
         ? await pagedRead((from, to) =>
             supabase
               .from("fee_payments")
               .select("bill_id, amount")
               .eq("school_id", schoolId)
               .eq("student_id", studentId)
-              .in("bill_id", billIds)
+              .in("bill_id", paymentBillIds)
               .order("id", { ascending: true })
               .range(from, to),
           )
@@ -685,34 +699,42 @@ export default function StudentDetailsPage() {
           bill_id: string | null;
         }>;
 
-      if (carryForwardResult.error) throw carryForwardResult.error;
-      const carryForwards = (carryForwardResult.data || []) as Array<{
-          amount: number | null;
-          status: string | null;
-        }>;
-
       const feeTotals = summarizeStudentFees(
         yearBills,
-        paymentResult.data || [],
+        (paymentResult.data || []).filter((payment) =>
+          billIds.includes(payment.bill_id || ""),
+        ),
         studentStatus === "active" ? new Set([studentId]) : new Set(),
       );
       let concession = 0;
-      let oldFee = 0;
-
       for (const item of concessions) {
         if (item.bill_id && feeTotals.billIds.has(item.bill_id)) {
           concession += Math.max(Number(item.amount || 0), 0);
         }
       }
 
-      for (const item of carryForwards) {
-        if (["cancelled", "void"].includes(String(item.status || "").toLowerCase())) continue;
-        oldFee += Math.max(Number(item.amount || 0), 0);
-      }
+      const oldFee = calculateCarriedForwardAmount(
+        carryForwards,
+        (billsResult.data || []) as Array<{
+          id: string;
+          student_id: string;
+          status?: string | null;
+          total_amount: number | null;
+          paid_amount: number | null;
+          balance_amount: number | null;
+        }>,
+        paymentResult.data || [],
+      );
+      const carriedForwardAssigned = carryForwards.reduce((total, item) => {
+        if (["cancelled", "void"].includes(String(item.status || "").toLowerCase())) {
+          return total;
+        }
+        return total + Math.max(Number(item.amount || 0), 0);
+      }, 0);
 
       // The bill total already contains the carried-forward lines, so
       // "Overall" is this year's own fee and "Old Fee" is shown separately.
-      const overall = Math.max(feeTotals.assigned - oldFee, 0);
+      const overall = Math.max(feeTotals.assigned - carriedForwardAssigned, 0);
       setFeeSummary({
         overall,
         oldFee,

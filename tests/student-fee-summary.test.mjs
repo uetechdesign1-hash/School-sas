@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { summarizeStudentFees } from "../src/lib/fees/student-fee-summary.ts";
+import {
+  calculateCarriedForwardAmount,
+  summarizeStudentFees,
+} from "../src/lib/fees/student-fee-summary.ts";
 
 test("uses payment records and excludes cancelled and carried-forward balances", () => {
   const result = summarizeStudentFees(
@@ -37,4 +40,28 @@ test("falls back to bill paid totals when no payment record exists", () => {
 
   assert.equal(result.collected, 7.3);
   assert.equal(result.pending, 13);
+});
+
+test("reconciles carried-forward amount against actual source-bill payments", () => {
+  const amount = calculateCarriedForwardAmount(
+    [
+      {
+        source_bill_id: "old-bill",
+        amount: 18500,
+        status: "applied",
+      },
+    ],
+    [
+      {
+        id: "old-bill",
+        student_id: "student",
+        total_amount: 18500,
+        paid_amount: 0,
+        balance_amount: 18500,
+      },
+    ],
+    [{ bill_id: "old-bill", amount: 1000 }],
+  );
+
+  assert.equal(amount, 17500);
 });
