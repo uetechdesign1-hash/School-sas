@@ -138,10 +138,11 @@ export function calculateCarriedForwardAmount(
         sum + sourceOutstanding(sourceBillId, amount),
       carry.unlinkedAmount,
     );
-    const carriedItems = billItems.filter(
-      (item) =>
-        item.bill_id === targetBillId &&
-        /\s-\s\d{4}\s*[-–/]\s*\d{2,4}\s*$/.test(item.description || ""),
+    const targetBillItems = billItems.filter(
+      (item) => item.bill_id === targetBillId,
+    );
+    const carriedItems = targetBillItems.filter((item) =>
+      /\s-\s\d{4}\s*[-–/]\s*\d{2,4}\s*$/.test(item.description || ""),
     );
     if (carriedItems.length === 0) {
       total += Math.min(carry.amount, sourceAmount);
@@ -164,12 +165,23 @@ export function calculateCarriedForwardAmount(
       (sum, item) => sum + (paidByItem.get(item.id) || 0),
       0,
     );
+    const allocatedOnTargetBill = targetBillItems.reduce(
+      (sum, item) => sum + (paidByItem.get(item.id) || 0),
+      0,
+    );
+    const unallocatedTargetPayments = Math.max(
+      (paidByBill.get(targetBillId) || 0) - allocatedOnTargetBill,
+      0,
+    );
     const carriedAmount = Math.min(
       carry.amount,
       sourceAmount,
       targetAmount,
     );
-    total += Math.max(carriedAmount - paidOnTargetBill, 0);
+    total += Math.max(
+      carriedAmount - paidOnTargetBill - unallocatedTargetPayments,
+      0,
+    );
   }
 
   return round2(total);

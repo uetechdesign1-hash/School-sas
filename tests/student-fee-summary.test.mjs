@@ -75,7 +75,7 @@ test("reconciles carried-forward amount against actual source-bill payments", ()
   assert.equal(amount, 17500);
 });
 
-test("uses the remaining carried-forward lines after payments on the new-year bill", () => {
+test("reconciles new-year receipts that are only partly allocated to carried-fee lines", () => {
   const amount = calculateCarriedForwardAmount(
     [
       {
@@ -94,7 +94,7 @@ test("uses the remaining carried-forward lines after payments on the new-year bi
         balance_amount: 18500,
       },
     ],
-    [{ bill_id: "old-bill", amount: 1000 }],
+    [{ bill_id: "current-bill", amount: 9000 }],
     [
       {
         id: "old-fee-line",
@@ -103,8 +103,8 @@ test("uses the remaining carried-forward lines after payments on the new-year bi
         net_amount: 18500,
       },
     ],
-    [{ fee_bill_item_id: "old-fee-line", amount: 500 }],
+    [{ fee_bill_item_id: "old-fee-line", amount: 3000 }],
   );
 
-  assert.equal(amount, 17000);
+  assert.equal(amount, 9500);
 });
