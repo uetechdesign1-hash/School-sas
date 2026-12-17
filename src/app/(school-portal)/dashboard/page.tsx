@@ -32,6 +32,7 @@ import {
 
 import { createClient } from "@/lib/supabase/client";
 import { loadFinancialStats } from "@/lib/school-portal/financial-stats";
+import { ClientSchoolsCarousel } from "@/components/dashboard/client-schools-carousel";
 import { useSchoolContext } from "@/lib/school-context";
 import { isModuleRouteAllowed } from "@/lib/school-context/module-routes";
 import type { ModuleCode } from "@/lib/modules";
@@ -694,6 +695,8 @@ export default function DashboardPage() {
               ))}
             </div>
           </section>
+
+          <ClientSchoolsCarousel />
         </div>
       </div>
     );
@@ -1057,6 +1060,7 @@ export default function DashboardPage() {
         </section>}
 
         {/* SCHOOL INFORMATION + ACCOUNT */}
+        <ClientSchoolsCarousel />
         <section className="mt-8 grid gap-6 lg:grid-cols-2">
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-center gap-3">

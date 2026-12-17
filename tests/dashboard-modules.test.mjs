@@ -19,11 +19,20 @@ const fakeReact = `data:text/javascript,${encodeURIComponent(`
 const fakeContext = `data:text/javascript,${encodeURIComponent(`
   export const useSchoolContext = () => globalThis.__dashboardSchool;
 `)}`;
+const fakeClientSchools = `data:text/javascript,${encodeURIComponent(`
+  export const ClientSchoolsCarousel = () => null;
+`)}`;
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL === pageUrl && specifier === "react") {
       return { url: fakeReact, shortCircuit: true };
+    }
+    if (
+      context.parentURL === pageUrl &&
+      specifier === "@/components/dashboard/client-schools-carousel"
+    ) {
+      return { url: fakeClientSchools, shortCircuit: true };
     }
     if (context.parentURL === pageUrl && specifier === "@/lib/school-context") {
       return { url: fakeContext, shortCircuit: true };

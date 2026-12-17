@@ -4,6 +4,7 @@ import { requirePortalRole } from "@/lib/auth/portal-access";
 const NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/super-admin", icon: "dashboard", exact: true },
   { label: "Schools", href: "/super-admin/schools", icon: "schools" },
+  { label: "Client School Logos", href: "/super-admin/client-schools", icon: "schools" },
   { label: "Sales Team", href: "/super-admin/sales-team", icon: "team" },
   { label: "Leads / Prospects", href: "/super-admin/leads", icon: "leads" },
   { label: "Subscription Plans", href: "/super-admin/plans", icon: "plans" },

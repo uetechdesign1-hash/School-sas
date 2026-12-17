@@ -57,6 +57,35 @@ button {
   color: #123d3a;
 }
 
+@keyframes client-schools-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.client-schools-marquee {
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent);
+}
+
+.client-schools-marquee-track {
+  display: flex;
+  width: max-content;
+  gap: 1rem;
+  animation: client-schools-scroll 42s linear infinite;
+}
+
+.client-schools-marquee:hover .client-schools-marquee-track,
+.client-schools-marquee:focus-within .client-schools-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .client-schools-marquee-track {
+    animation: none;
+  }
+}
+
 /* Shared workspace shell */
 .dashboard-chrome {
   border-color: var(--line) !important;
