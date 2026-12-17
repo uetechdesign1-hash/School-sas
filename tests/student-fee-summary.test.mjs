@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   calculateCarriedForwardAmount,
+  isCarryForwardFromEarlierAcademicYear,
   summarizeStudentFees,
+  sumStudentPaymentsForYear,
 } from "../src/lib/fees/student-fee-summary.ts";
 
 test("includes carried-forward pending, excludes cancelled bills and inactive students", () => {
@@ -198,4 +200,40 @@ test("ignores carry-forwards whose source bill is missing or cancelled", () => {
   );
 
   assert.equal(amount, 0);
+});
+
+test("counts only fee payments for shown students within the selected academic year", () => {
+  const amount = sumStudentPaymentsForYear(
+    [
+      { student_id: "shown", payment_date: "2026-04-01", amount: 500 },
+      { student_id: "shown", payment_date: "2027-03-31", amount: 200 },
+      { student_id: "shown", payment_date: "2027-04-01", amount: 100 },
+      { student_id: "other", payment_date: "2026-05-01", amount: 900 },
+      { student_id: "shown", payment_date: null, amount: 300 },
+    ],
+    new Set(["shown"]),
+    { start_date: "2026-04-01", end_date: "2027-03-31" },
+  );
+
+  assert.equal(amount, 700);
+});
+
+test("counts carry-forward only when its source year is verified as earlier", () => {
+  const years = [
+    { id: "current", start_date: "2026-04-01" },
+    { id: "previous", start_date: "2025-04-01" },
+  ];
+
+  assert.equal(
+    isCarryForwardFromEarlierAcademicYear("previous", "current", years),
+    true,
+  );
+  assert.equal(
+    isCarryForwardFromEarlierAcademicYear("current", "current", years),
+    false,
+  );
+  assert.equal(
+    isCarryForwardFromEarlierAcademicYear("unknown", "current", years),
+    false,
+  );
 });

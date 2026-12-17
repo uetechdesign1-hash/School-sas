@@ -23,6 +23,7 @@ import { generateFeeLedgerPDF } from "@/lib/fees/generateFeeLedger";
 import { loadBillClassLabels, loadEnrollmentLabels, enrollmentKey } from "@/lib/students/enrollment-history";
 import {
   calculateCarriedForwardAmount,
+  isCarryForwardFromEarlierAcademicYear,
   summarizeStudentFees,
 } from "@/lib/fees/student-fee-summary";
 import { pagedRead } from "@/lib/supabase/paged-read";
@@ -693,16 +694,10 @@ export default function StudentDetailsPage() {
         const sourceYearId =
           sourceBill?.academic_year_id || item.source_academic_year_id;
 
-        // Keep legacy carry-forwards with no year metadata, but never treat
-        // an unknown or same/future-year bill as a valid previous-year fee.
-        if (!sourceYearId) return true;
-        const sourceYear = academicYears.find(
-          (year) => year.id === sourceYearId
-        );
-        return Boolean(
-          selectedYear &&
-            sourceYear &&
-            sourceYear.start_date < selectedYear.start_date
+        return isCarryForwardFromEarlierAcademicYear(
+          sourceYearId,
+          academicYearId,
+          academicYears,
         );
       });
       const sourceBillIds = carryForwards

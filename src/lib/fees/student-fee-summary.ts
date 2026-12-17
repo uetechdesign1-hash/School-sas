@@ -34,8 +34,53 @@ type FeePaymentAllocation = {
   amount: number | null;
 };
 
+export type FeeSummaryAcademicYear = {
+  id: string;
+  start_date: string;
+};
+
 function round2(value: number) {
   return Math.round(value * 100) / 100;
+}
+
+export function isCarryForwardFromEarlierAcademicYear(
+  sourceYearId: string | null,
+  targetYearId: string,
+  years: FeeSummaryAcademicYear[],
+) {
+  if (!sourceYearId) return true;
+  const sourceYear = years.find((year) => year.id === sourceYearId);
+  const targetYear = years.find((year) => year.id === targetYearId);
+  return Boolean(
+    sourceYear &&
+      targetYear &&
+      sourceYear.start_date < targetYear.start_date,
+  );
+}
+
+export function sumStudentPaymentsForYear(
+  payments: Array<{
+    student_id: string | null;
+    payment_date: string | null;
+    amount: number | null;
+  }>,
+  studentIds: ReadonlySet<string>,
+  year: { start_date: string; end_date: string },
+) {
+  return round2(
+    payments.reduce((total, payment) => {
+      if (
+        !payment.student_id ||
+        !studentIds.has(payment.student_id) ||
+        !payment.payment_date ||
+        payment.payment_date < year.start_date ||
+        payment.payment_date > year.end_date
+      ) {
+        return total;
+      }
+      return total + Number(payment.amount || 0);
+    }, 0),
+  );
 }
 
 export function calculateCarriedForwardAmount(

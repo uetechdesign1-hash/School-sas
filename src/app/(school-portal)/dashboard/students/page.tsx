@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   BadgePercent,
@@ -17,11 +17,14 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { annualAmount } from "@/lib/fees/year-bill";
 import { createClient } from "@/lib/supabase/client";
 import { pagedRead } from "@/lib/supabase/paged-read";
 import {
   calculateCarriedForwardAmount,
+  isCarryForwardFromEarlierAcademicYear,
   summarizeStudentFees,
+  sumStudentPaymentsForYear,
 } from "@/lib/fees/student-fee-summary";
 
 type StudentStatus =
@@ -75,11 +78,27 @@ type PromotionForm = {
   targetSectionId: string;
 };
 
+type FeeStructure = {
+  id: string;
+  academic_year_id: string;
+  class_id: string | null;
+  active: boolean;
+};
+
+type FeeStructureItem = {
+  fee_structure_id: string;
+  amount: number;
+  frequency: string;
+  mandatory: boolean;
+};
+
 export default function StudentsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
+  const [feeStructures, setFeeStructures] = useState<FeeStructure[]>([]);
+  const [feeStructureItems, setFeeStructureItems] = useState<FeeStructureItem[]>([]);
   const [role, setRole] = useState("");
 
   // Fee totals across ALL students of ALL classes (canonical fee_bills source,
@@ -100,7 +119,12 @@ export default function StudentsPage() {
     }>
   >([]);
   const [yearPayments, setYearPayments] = useState<
-    Array<{ bill_id: string | null; amount: number | null }>
+    Array<{
+      bill_id: string | null;
+      student_id: string | null;
+      payment_date: string | null;
+      amount: number | null;
+    }>
   >([]);
   const [yearConcessions, setYearConcessions] = useState<
     Array<{ student_id: string; bill_id: string | null; amount: number }>
@@ -110,6 +134,7 @@ export default function StudentsPage() {
       student_id: string;
       to_academic_year_id: string;
       source_bill_id: string | null;
+      source_academic_year_id: string | null;
       target_bill_id?: string | null;
       amount: number;
       paid_amount: number;
@@ -219,6 +244,7 @@ export default function StudentsPage() {
         sectionsResult,
         yearsResult,
         feeStructuresResult,
+        feeStructureItemsResult,
         feeBillsResult,
         feeBillItemsResult,
         feeConcessionsResult,
@@ -282,6 +308,15 @@ export default function StudentsPage() {
 
         pagedRead((from, to) =>
           supabase
+            .from("fee_structure_items")
+            .select("fee_structure_id, amount, frequency, mandatory")
+            .eq("school_id", schoolId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
+
+        pagedRead((from, to) =>
+          supabase
             .from("fee_bills")
             .select("id, student_id, academic_year_id, bill_date, total_amount, paid_amount, balance_amount, status")
             .eq("school_id", schoolId)
@@ -307,7 +342,7 @@ export default function StudentsPage() {
         pagedRead((from, to) =>
           supabase
             .from("fee_payments")
-            .select("bill_id, amount")
+            .select("bill_id, student_id, payment_date, amount")
             .eq("school_id", schoolId)
             .order("id", { ascending: true })
             .range(from, to),
@@ -334,6 +369,10 @@ export default function StudentsPage() {
         throw feeStructuresResult.error;
       }
 
+      if (feeStructureItemsResult.error) {
+        throw feeStructureItemsResult.error;
+      }
+
       if (feeBillsResult.error) {
         throw feeBillsResult.error;
       }
@@ -357,12 +396,7 @@ export default function StudentsPage() {
       // Only mandatory items are included automatically. Optional items are
       // student-specific and remain represented by an existing current-year
       // bill when one has been assigned.
-      const structures = (feeStructuresResult.data || []) as Array<{
-        id: string;
-        academic_year_id: string;
-        class_id: string;
-        active: boolean;
-      }>;
+      const structures = (feeStructuresResult.data || []) as FeeStructure[];
 
       const bills = (feeBillsResult.data || []) as Array<{
         id: string;
@@ -379,6 +413,14 @@ export default function StudentsPage() {
       setClasses(loadedClasses);
       setSections(loadedSections);
       setAcademicYears(loadedYears);
+      setFeeStructures(structures);
+      setFeeStructureItems(
+        (feeStructureItemsResult.data || []).map((item) => ({
+          ...item,
+          amount: Number(item.amount || 0),
+          mandatory: Boolean(item.mandatory),
+        })) as FeeStructureItem[],
+      );
 
       // Keep the raw rows; totals are computed per selected academic year.
       // Bills saved without an academic year belong to the year whose dates
@@ -410,6 +452,8 @@ export default function StudentsPage() {
       setYearPayments(
         (feePaymentsResult.data || []) as Array<{
           bill_id: string | null;
+          student_id: string | null;
+          payment_date: string | null;
           amount: number | null;
         }>,
       );
@@ -448,7 +492,7 @@ export default function StudentsPage() {
       const allCarryResult = await pagedRead((from, to) =>
         supabase
           .from("fee_carry_forwards")
-          .select("student_id, to_academic_year_id, source_bill_id, target_bill_id, amount, paid_amount, status")
+          .select("student_id, to_academic_year_id, source_bill_id, source_academic_year_id, target_bill_id, amount, paid_amount, status")
           .eq("school_id", schoolId)
           .order("id", { ascending: true })
           .range(from, to),
@@ -459,6 +503,7 @@ export default function StudentsPage() {
           student_id: string;
           to_academic_year_id: string;
           source_bill_id: string | null;
+          source_academic_year_id: string | null;
           target_bill_id?: string | null;
           amount: number;
           paid_amount: number;
@@ -559,13 +604,28 @@ export default function StudentsPage() {
     [academicYears, feeYearId],
   );
 
+  const carryForwardsForYear = useMemo(() => {
+    const sourceBillById = new Map(yearBills.map((bill) => [bill.id, bill]));
+    return yearCarryForwards.filter((carry) => {
+      if (carry.to_academic_year_id !== feeYearId) return false;
+      const sourceYearId =
+        (carry.source_bill_id
+          ? sourceBillById.get(carry.source_bill_id)?.academic_year_id
+          : null) || carry.source_academic_year_id;
+      return isCarryForwardFromEarlierAcademicYear(
+        sourceYearId,
+        feeYearId,
+        academicYears,
+      );
+    });
+  }, [yearBills, yearCarryForwards, feeYearId, academicYears]);
+
   const oldFeeByStudent = useMemo(() => {
     const carryForwardsByStudent = new Map<
       string,
       typeof yearCarryForwards
     >();
-    for (const carry of yearCarryForwards) {
-      if (carry.to_academic_year_id !== feeYearId) continue;
+    for (const carry of carryForwardsForYear) {
       const studentCarryForwards =
         carryForwardsByStudent.get(carry.student_id) || [];
       studentCarryForwards.push(carry);
@@ -587,8 +647,7 @@ export default function StudentsPage() {
     }
     return amounts;
   }, [
-    yearCarryForwards,
-    feeYearId,
+    carryForwardsForYear,
     yearBills,
     yearPayments,
     yearCarryForwardItems,
@@ -596,16 +655,19 @@ export default function StudentsPage() {
   ]);
 
   // Class/section of a student in the selected academic year.
-  function classForYear(student: Student) {
-    const enrollment = enrollmentByYear.get(`${student.id}|${feeYearId}`);
-    if (enrollment) return enrollment;
-    const billDerivedClass = billClassByYear.get(`${student.id}|${feeYearId}`);
-    if (billDerivedClass) return { class_id: billDerivedClass, section_id: null };
-    if (!feeYearId || student.academic_year_id === feeYearId || feeYearIsCurrent) {
-      return { class_id: student.class_id, section_id: student.section_id };
-    }
-    return null;
-  }
+  const classForYear = useCallback(
+    (student: Student) => {
+      const enrollment = enrollmentByYear.get(`${student.id}|${feeYearId}`);
+      if (enrollment) return enrollment;
+      const billDerivedClass = billClassByYear.get(`${student.id}|${feeYearId}`);
+      if (billDerivedClass) return { class_id: billDerivedClass, section_id: null };
+      if (!feeYearId || student.academic_year_id === feeYearId || feeYearIsCurrent) {
+        return { class_id: student.class_id, section_id: student.section_id };
+      }
+      return null;
+    },
+    [enrollmentByYear, billClassByYear, feeYearId, feeYearIsCurrent],
+  );
 
   const filteredStudents = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -665,6 +727,7 @@ export default function StudentsPage() {
     feeYearIsCurrent,
     carryForwardFilter,
     oldFeeByStudent,
+    classForYear,
   ]);
 
   const feeTotals = useMemo(() => {
@@ -684,6 +747,38 @@ export default function StudentsPage() {
       yearPayments,
       activeStudentIds,
     );
+    const selectedYear = academicYears.find((year) => year.id === feeYearId);
+    const billByStudent = new Map(
+      billsOfYear.map((bill) => [bill.student_id, bill]),
+    );
+    const currentYearStructures = feeStructures.filter(
+      (structure) => structure.active && structure.academic_year_id === feeYearId,
+    );
+    const expectedFeesWithoutBills = selectedYear
+      ? filteredStudents.reduce((total, student) => {
+          if (billByStudent.has(student.id)) return total;
+          const studentClass = classForYear(student)?.class_id;
+          if (!studentClass) return total;
+          const structure =
+            currentYearStructures.find((item) => item.class_id === studentClass) ||
+            currentYearStructures.find((item) => item.class_id === null);
+          if (!structure) return total;
+
+          return (
+            total +
+            feeStructureItems
+              .filter(
+                (item) =>
+                  item.fee_structure_id === structure.id && item.mandatory,
+              )
+              .reduce(
+                (feeTotal, item) =>
+                  feeTotal + annualAmount(item.amount, item.frequency),
+                0,
+              )
+          );
+        }, 0)
+      : 0;
 
     let concession = 0;
     for (const item of yearConcessions) {
@@ -693,20 +788,15 @@ export default function StudentsPage() {
     }
 
     const oldFee = calculateCarriedForwardAmount(
-      yearCarryForwards.filter(
-        (item) =>
-          item.to_academic_year_id === feeYearId &&
-          studentIds.has(item.student_id),
-      ),
+      carryForwardsForYear.filter((item) => studentIds.has(item.student_id)),
       yearBills,
       yearPayments,
       yearCarryForwardItems,
       yearPaymentAllocations,
     );
-    const carriedForwardAssigned = yearCarryForwards
+    const carriedForwardAssigned = carryForwardsForYear
       .filter(
         (item) =>
-          item.to_academic_year_id === feeYearId &&
           studentIds.has(item.student_id) &&
           !["cancelled", "void"].includes(String(item.status || "").toLowerCase()),
       )
@@ -718,11 +808,16 @@ export default function StudentsPage() {
     // Bill totals already include the carried-forward lines.
     return {
       overall: Math.max(
-        summary.assigned - carriedForwardAssigned + concession,
+        summary.assigned -
+          carriedForwardAssigned +
+          concession +
+          expectedFeesWithoutBills,
         0,
       ),
       oldFee,
-      collected: summary.collected,
+      collected: selectedYear
+        ? sumStudentPaymentsForYear(yearPayments, studentIds, selectedYear)
+        : summary.collected,
       pending: summary.pending,
       concession,
       outstandingByBillId: summary.outstandingByBillId,
@@ -731,11 +826,15 @@ export default function StudentsPage() {
     yearBills,
     yearPayments,
     yearConcessions,
-    yearCarryForwards,
+    carryForwardsForYear,
     yearCarryForwardItems,
     yearPaymentAllocations,
     feeYearId,
     filteredStudents,
+    academicYears,
+    feeStructures,
+    feeStructureItems,
+    classForYear,
   ]);
 
   const activeCount = students.filter(
