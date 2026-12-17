@@ -642,7 +642,7 @@ export default function StudentDetailsPage() {
         pagedRead((from, to) =>
           supabase
             .from("fee_carry_forwards")
-            .select("source_bill_id, target_bill_id, amount, paid_amount, status")
+            .select("source_bill_id, source_academic_year_id, target_bill_id, amount, paid_amount, status")
             .eq("school_id", schoolId)
             .eq("student_id", studentId)
             .eq("to_academic_year_id", academicYearId)
@@ -676,13 +676,35 @@ export default function StudentDetailsPage() {
       });
       const billIds = yearBills.map((bill) => bill.id);
       if (carryForwardResult.error) throw carryForwardResult.error;
-      const carryForwards = (carryForwardResult.data || []) as Array<{
+      const billById = new Map(
+        (billsResult.data || []).map((bill) => [bill.id, bill]),
+      );
+      const carryForwards = ((carryForwardResult.data || []) as Array<{
         source_bill_id: string | null;
+        source_academic_year_id: string | null;
         target_bill_id: string | null;
         amount: number | null;
         paid_amount: number | null;
         status: string | null;
-      }>;
+      }>).filter((item) => {
+        const sourceBill = item.source_bill_id
+          ? billById.get(item.source_bill_id)
+          : null;
+        const sourceYearId =
+          sourceBill?.academic_year_id || item.source_academic_year_id;
+
+        // Keep legacy carry-forwards with no year metadata, but never treat
+        // an unknown or same/future-year bill as a valid previous-year fee.
+        if (!sourceYearId) return true;
+        const sourceYear = academicYears.find(
+          (year) => year.id === sourceYearId
+        );
+        return Boolean(
+          selectedYear &&
+            sourceYear &&
+            sourceYear.start_date < selectedYear.start_date
+        );
+      });
       const sourceBillIds = carryForwards
         .map((item) => item.source_bill_id)
         .filter((id): id is string => Boolean(id));
@@ -2376,7 +2398,7 @@ export default function StudentDetailsPage() {
               </h2>
 
               <p className="mt-2 text-sm text-slate-500">
-                Manage this student's fees and payments.
+                Manage this student&apos;s fees and payments.
               </p>
 
               <div className="mt-5 flex flex-wrap gap-3">

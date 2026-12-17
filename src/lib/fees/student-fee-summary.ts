@@ -70,9 +70,7 @@ export function calculateCarriedForwardAmount(
   const sourceOutstanding = (sourceBillId: string | null, amount: number) => {
     if (!sourceBillId) return amount;
     const sourceBill = billById.get(sourceBillId);
-    if (!sourceBill || sourceBill.status?.toLowerCase() === "cancelled") {
-      return amount;
-    }
+    if (!sourceBill || sourceBill.status?.toLowerCase() === "cancelled") return 0;
 
     // Receipt rows are authoritative when an old bill balance is stale.
     const paidAmount = paymentCountByBill.has(sourceBillId)

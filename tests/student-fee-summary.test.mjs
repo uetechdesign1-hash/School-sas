@@ -177,3 +177,25 @@ test("reconciles new-year receipts that are only partly allocated to carried-fee
 
   assert.equal(amount, 9500);
 });
+
+test("ignores carry-forwards whose source bill is missing or cancelled", () => {
+  const amount = calculateCarriedForwardAmount(
+    [
+      { source_bill_id: "missing-bill", amount: 5000, status: "pending" },
+      { source_bill_id: "cancelled-bill", amount: 3000, status: "pending" },
+    ],
+    [
+      {
+        id: "cancelled-bill",
+        student_id: "student",
+        status: "cancelled",
+        total_amount: 3000,
+        paid_amount: 0,
+        balance_amount: 3000,
+      },
+    ],
+    [],
+  );
+
+  assert.equal(amount, 0);
+});
