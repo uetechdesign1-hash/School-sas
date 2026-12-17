@@ -58,6 +58,28 @@ const { default: DashboardPage } = await import(pageUrl);
 const { loadFinancialStats } = await import(
   "../src/lib/school-portal/financial-stats.ts"
 );
+const landingPageSource = readFileSync(
+  new URL("../src/app/page.tsx", import.meta.url),
+  "utf8",
+);
+const dashboardPageSource = readFileSync(
+  new URL("../src/app/(school-portal)/dashboard/page.tsx", import.meta.url),
+  "utf8",
+);
+const clientSchoolsCarouselSource = readFileSync(
+  new URL(
+    "../src/components/dashboard/client-schools-carousel.tsx",
+    import.meta.url,
+  ),
+  "utf8",
+);
+const publicSchoolLogosMigration = readFileSync(
+  new URL(
+    "../supabase/migrations/20261217161000_public_client_school_logos.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 
 function renderDashboard(modules, role = "owner") {
   globalThis.__dashboardSchool = {
@@ -71,6 +93,17 @@ function renderDashboard(modules, role = "owner") {
   ];
   return renderToStaticMarkup(React.createElement(DashboardPage));
 }
+
+test("partner school carousel is public and not in the school dashboard", () => {
+  assert.match(landingPageSource, /<ClientSchoolsCarousel\s*\/>/);
+  assert.doesNotMatch(dashboardPageSource, /ClientSchoolsCarousel/);
+  assert.match(clientSchoolsCarouselSource, /get_public_client_school_logos/);
+  assert.match(
+    publicSchoolLogosMigration,
+    /GRANT EXECUTE ON FUNCTION public\.get_public_client_school_logos\(\) TO anon, authenticated/,
+  );
+  assert.doesNotMatch(publicSchoolLogosMigration, /address/);
+});
 
 test("payroll-only dashboards hide financial UI and retain core cards", () => {
   for (const modules of [["payroll"]]) {

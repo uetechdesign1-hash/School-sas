@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { ClientSchoolsCarousel } from "@/components/dashboard/client-schools-carousel";
 
 const features = [
   {
@@ -578,6 +579,10 @@ export default function HomePage() {
           ))}
         </div>
       </section>
+
+      <div className="mx-auto max-w-7xl px-5 pt-10 sm:px-6 lg:px-8">
+        <ClientSchoolsCarousel />
+      </div>
 
       {/* Features */}
       <section id="features" className="scroll-mt-24">

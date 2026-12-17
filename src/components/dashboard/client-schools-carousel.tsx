@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MapPin } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type ClientSchoolLogo = {
   id: string;
   school_name: string;
-  address: string;
   logo_url: string;
 };
 
@@ -20,7 +18,7 @@ export function ClientSchoolsCarousel() {
 
     async function loadClientSchools() {
       const { data, error: loadError } = await createClient().rpc(
-        "get_client_school_logos",
+        "get_public_client_school_logos",
       );
 
       if (!active) return;
@@ -58,10 +56,10 @@ export function ClientSchoolsCarousel() {
     >
       <div className="mb-5 text-center">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600">
-          Trusted by schools
+          Our partners
         </p>
         <h2 className="mt-1 text-xl font-black text-slate-900">
-          Schools using our platform
+          Partner schools
         </h2>
       </div>
 
@@ -82,10 +80,6 @@ export function ClientSchoolsCarousel() {
               <h3 className="mt-3 line-clamp-2 text-sm font-bold text-slate-900">
                 {school.school_name}
               </h3>
-              <p className="mt-1 flex items-start justify-center gap-1 text-xs leading-5 text-slate-500">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{school.address}</span>
-              </p>
             </article>
           ))}
         </div>
