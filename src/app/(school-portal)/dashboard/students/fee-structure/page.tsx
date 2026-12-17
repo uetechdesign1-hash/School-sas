@@ -18,6 +18,7 @@ import {
 } from "@/lib/fees/missing-mandatory-fees";
 import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
 import { isCarryForwardDescription } from "@/lib/fees/carry-forward";
+import { resolveStudentYearPlacement } from "@/lib/students/enrollment-history";
 
 type Student = {
   id: string;
@@ -521,14 +522,12 @@ function FeeStructureReport() {
     const placementOf = (
       student: Student,
     ): { class_id: string | null; section_id: string | null } | null => {
-      const enrollment = enrollmentMap.get(`${student.id}|${year.id}`);
-      if (enrollment) return enrollment;
-      const derivedClass = billClassByYear.get(`${student.id}|${year.id}`);
-      if (derivedClass) return { class_id: derivedClass, section_id: null };
-      if (student.academic_year_id === year.id || year.is_current) {
-        return { class_id: student.class_id, section_id: student.section_id };
-      }
-      return null;
+      return resolveStudentYearPlacement({
+        student,
+        academicYearId: year.id,
+        enrollment: enrollmentMap.get(`${student.id}|${year.id}`),
+        billClassId: billClassByYear.get(`${student.id}|${year.id}`),
+      });
     };
 
     const visible: Array<{

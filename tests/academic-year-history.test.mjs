@@ -9,6 +9,7 @@ import {
   isYearEligibleForArchive,
   parseCarryForwardNotes,
   resolveHistoricalPlacement,
+  resolveStudentYearPlacement,
   serializeCarryForwardNotes,
   sumStudentOutstanding,
   SchoolScopeError,
@@ -405,6 +406,37 @@ test("5: the 2025-26 Class 1 filter still returns Rajesh after promotion", () =>
   });
   assert.equal(filtered.length, 1);
   assert.equal(filtered[0].id, RAJESH);
+});
+
+test("a new academic year stays empty until a student is assigned to it", () => {
+  const student = {
+    academic_year_id: YEAR_2526,
+    class_id: CLASS_1,
+    section_id: SECTION_A,
+  };
+
+  assert.equal(
+    resolveStudentYearPlacement({
+      student,
+      academicYearId: YEAR_2627,
+    }),
+    null,
+  );
+  assert.deepEqual(
+    resolveStudentYearPlacement({
+      student: { ...student, academic_year_id: YEAR_2627 },
+      academicYearId: YEAR_2627,
+    }),
+    { class_id: CLASS_1, section_id: SECTION_A },
+  );
+  assert.deepEqual(
+    resolveStudentYearPlacement({
+      student,
+      academicYearId: YEAR_2627,
+      enrollment: { class_id: CLASS_2, section_id: SECTION_A },
+    }),
+    { class_id: CLASS_2, section_id: SECTION_A },
+  );
 });
 
 test("6: the original receipt keeps its number, date and bill reference", () => {

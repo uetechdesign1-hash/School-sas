@@ -26,6 +26,7 @@ import {
   summarizeStudentFees,
   sumStudentPaymentsForYear,
 } from "@/lib/fees/student-fee-summary";
+import { resolveStudentYearPlacement } from "@/lib/students/enrollment-history";
 
 type StudentStatus =
   | "active"
@@ -599,11 +600,6 @@ export default function StudentsPage() {
     }
   }, [filteredSections, sectionId]);
 
-  const feeYearIsCurrent = useMemo(
-    () => academicYears.find((year) => year.id === feeYearId)?.is_current ?? true,
-    [academicYears, feeYearId],
-  );
-
   const carryForwardsForYear = useMemo(() => {
     const sourceBillById = new Map(yearBills.map((bill) => [bill.id, bill]));
     return yearCarryForwards.filter((carry) => {
@@ -657,22 +653,26 @@ export default function StudentsPage() {
   // Class/section of a student in the selected academic year.
   const classForYear = useCallback(
     (student: Student) => {
-      const enrollment = enrollmentByYear.get(`${student.id}|${feeYearId}`);
-      if (enrollment) return enrollment;
-      const billDerivedClass = billClassByYear.get(`${student.id}|${feeYearId}`);
-      if (billDerivedClass) return { class_id: billDerivedClass, section_id: null };
-      if (!feeYearId || student.academic_year_id === feeYearId || feeYearIsCurrent) {
-        return { class_id: student.class_id, section_id: student.section_id };
-      }
-      return null;
+      if (!feeYearId) return null;
+      return resolveStudentYearPlacement({
+        student,
+        academicYearId: feeYearId,
+        enrollment: enrollmentByYear.get(`${student.id}|${feeYearId}`),
+        billClassId: billClassByYear.get(`${student.id}|${feeYearId}`),
+      });
     },
-    [enrollmentByYear, billClassByYear, feeYearId, feeYearIsCurrent],
+    [enrollmentByYear, billClassByYear, feeYearId],
+  );
+
+  const yearStudents = useMemo(
+    () => students.filter((student) => classForYear(student)),
+    [students, classForYear],
   );
 
   const filteredStudents = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return students.filter((student) => {
+    return yearStudents.filter((student) => {
       const fullName = [
         student.first_name,
         student.middle_name,
@@ -693,7 +693,6 @@ export default function StudentsPage() {
 
       const yearClass = classForYear(student);
 
-      // Browsing a past year hides students who were not enrolled then.
       if (!yearClass) return false;
 
       const matchesClass =
@@ -716,7 +715,7 @@ export default function StudentsPage() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    students,
+    yearStudents,
     search,
     status,
     classId,
@@ -724,7 +723,6 @@ export default function StudentsPage() {
     feeYearId,
     enrollmentByYear,
     billClassByYear,
-    feeYearIsCurrent,
     carryForwardFilter,
     oldFeeByStudent,
     classForYear,
@@ -837,29 +835,27 @@ export default function StudentsPage() {
     classForYear,
   ]);
 
-  const activeCount = students.filter(
+  const activeCount = yearStudents.filter(
     (student) => student.status === "active",
   ).length;
 
-  const inactiveCount = students.filter(
+  const inactiveCount = yearStudents.filter(
     (student) => student.status === "inactive",
   ).length;
 
-  const currentAcademicYear = useMemo(() => {
-    return academicYears.find((year) => year.is_current) || null;
-  }, [academicYears]);
+  const promotionSourceYear = useMemo(
+    () => academicYears.find((year) => year.id === feeYearId) || null,
+    [academicYears, feeYearId],
+  );
 
   const targetAcademicYearOptions = useMemo(() => {
-    if (!currentAcademicYear) {
-      return academicYears;
-    }
-
+    if (!promotionSourceYear) return [];
     return academicYears.filter(
       (year) =>
-        year.id !== currentAcademicYear.id &&
-        year.start_date > currentAcademicYear.start_date,
+        year.id !== promotionSourceYear.id &&
+        year.start_date > promotionSourceYear.start_date,
     );
-  }, [academicYears, currentAcademicYear]);
+  }, [academicYears, promotionSourceYear]);
 
   const promotionSections = useMemo(() => {
     if (!promotionForm.targetClassId) {
@@ -915,7 +911,7 @@ export default function StudentsPage() {
   }
 
   function openPromotion(studentIds: string[]) {
-    if (!isPrincipal) return;
+    if (!canPromoteStudents || !promotionSourceYear) return;
 
     if (studentIds.length === 0) {
       return;
@@ -943,8 +939,8 @@ export default function StudentsPage() {
   }
 
   async function promoteStudents() {
-    if (!isPrincipal) {
-      setPromotionError("Only the Principal can promote students.");
+    if (!canPromoteStudents) {
+      setPromotionError("Only a school administrator can promote students.");
       return;
     }
 
@@ -952,9 +948,9 @@ export default function StudentsPage() {
       return;
     }
 
-    if (!currentAcademicYear) {
+    if (!promotionSourceYear) {
       setPromotionError(
-        "No current academic year is configured for this school.",
+        "Select the academic year the students are currently enrolled in.",
       );
       return;
     }
@@ -964,9 +960,9 @@ export default function StudentsPage() {
       return;
     }
 
-    if (promotionForm.targetAcademicYearId === currentAcademicYear.id) {
+    if (promotionForm.targetAcademicYearId === promotionSourceYear.id) {
       setPromotionError(
-        "Target academic year must be different from the current academic year.",
+        "Target academic year must be different from the source academic year.",
       );
       return;
     }
@@ -984,12 +980,12 @@ export default function StudentsPage() {
     const invalidStudents = selectedStudents.filter(
       (student) =>
         student.status !== "active" ||
-        student.academic_year_id !== currentAcademicYear.id,
+        student.academic_year_id !== promotionSourceYear.id,
     );
 
     if (invalidStudents.length > 0) {
       setPromotionError(
-        `${invalidStudents.length} selected student(s) are not active students in the current academic year.`,
+        `${invalidStudents.length} selected student(s) are not active students in the selected source academic year.`,
       );
       return;
     }
@@ -1029,7 +1025,7 @@ export default function StudentsPage() {
         "promote_students",
         {
           p_school_id: membership.school_id,
-          p_from_academic_year_id: currentAcademicYear.id,
+          p_from_academic_year_id: promotionSourceYear.id,
           p_to_academic_year_id: promotionForm.targetAcademicYearId,
           p_to_class_id: promotionForm.targetClassId,
           p_to_section_id: promotionForm.targetSectionId,
@@ -1118,6 +1114,12 @@ export default function StudentsPage() {
   }
 
   const isPrincipal = role === "owner";
+  const canPromoteStudents = [
+    "owner",
+    "admin",
+    "principal",
+    "school_admin",
+  ].includes(role);
   const canEditStudentPlacement = [
     "owner",
     "admin",
@@ -1152,20 +1154,20 @@ export default function StudentsPage() {
               Fee Structure
             </Link>
 
+            {canPromoteStudents && selectedStudentIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openPromotion(selectedStudentIds)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+              >
+                <ArrowRight size={17} />
+                Promote {selectedStudentIds.length} Student
+                {selectedStudentIds.length === 1 ? "" : "s"}
+              </button>
+            )}
+
             {isPrincipal && (
               <>
-                {selectedStudentIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => openPromotion(selectedStudentIds)}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
-                  >
-                    <ArrowRight size={17} />
-                    Promote {selectedStudentIds.length} Student
-                    {selectedStudentIds.length === 1 ? "" : "s"}
-                  </button>
-                )}
-
                 <Link
                   href="/dashboard/students/import"
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm font-semibold text-emerald-700 shadow-sm transition hover:bg-emerald-100"
@@ -1187,7 +1189,7 @@ export default function StudentsPage() {
         </div>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <Stat title="Total Students" value={students.length} />
+          <Stat title="Total Students" value={yearStudents.length} />
           <Stat title="Active" value={activeCount} />
           <Stat title="Inactive" value={inactiveCount} />
         </div>
@@ -1204,7 +1206,10 @@ export default function StudentsPage() {
           <select
             id="fee-year"
             value={feeYearId}
-            onChange={(event) => setFeeYearId(event.target.value)}
+            onChange={(event) => {
+              setFeeYearId(event.target.value);
+              setSelectedStudentIds([]);
+            }}
             className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
           >
             {academicYears.map((year) => (
@@ -1338,7 +1343,7 @@ export default function StudentsPage() {
             carryForwardFilter !== "all") && (
             <div className="mt-3 flex items-center justify-between gap-3">
               <p className="text-xs text-slate-500">
-                Showing {filteredStudents.length} of {students.length} students
+                Showing {filteredStudents.length} of {yearStudents.length} students
               </p>
 
               <button
@@ -1415,7 +1420,9 @@ export default function StudentsPage() {
                   ? isPrincipal
                     ? "Add your first student to get started."
                     : "Ask the Principal to add the first student."
-                  : "Try changing your search or filters."}
+                  : yearStudents.length === 0
+                    ? "No students are assigned to this academic year yet. Select the previous year to promote students into this year."
+                    : "Try changing your search or filters."}
               </p>
 
               {students.length === 0 && isPrincipal ? (
@@ -1440,7 +1447,7 @@ export default function StudentsPage() {
               <table className="min-w-full">
                 <thead className="border-b border-slate-200 bg-slate-50">
                   <tr>
-                    {isPrincipal && (
+                    {canPromoteStudents && (
                       <th className="w-12 px-4 py-4 text-center">
                         <button
                           type="button"
@@ -1542,7 +1549,7 @@ export default function StudentsPage() {
                             : "transition hover:bg-slate-50"
                         }
                       >
-                        {isPrincipal && (
+                        {canPromoteStudents && (
                           <td className="px-4 py-4 text-center">
                             <button
                               type="button"
@@ -1651,22 +1658,22 @@ export default function StudentsPage() {
                         {canEditStudentPlacement && (
                           <td className="px-5 py-4">
                             <div className="flex justify-end gap-2">
-                            {isPrincipal && (
+                            {canPromoteStudents && (
                               <button
                                 type="button"
                                 onClick={() => openPromotion([student.id])}
                                 disabled={
                                   student.status !== "active" ||
-                                  !currentAcademicYear ||
-                                  student.academic_year_id !== currentAcademicYear.id
+                                  !promotionSourceYear ||
+                                  student.academic_year_id !== promotionSourceYear.id
                                 }
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
                                 title={
                                   student.status !== "active"
                                     ? "Only active students can be promoted"
                                     : student.academic_year_id !==
-                                        currentAcademicYear?.id
-                                      ? "Student is not in the current academic year"
+                                        promotionSourceYear?.id
+                                      ? "Student is not in the selected academic year"
                                       : "Promote student"
                                 }
                               >
@@ -1748,11 +1755,11 @@ export default function StudentsPage() {
               <div className="space-y-5 p-6">
                 <div className="rounded-2xl bg-slate-50 p-4">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                    Current Academic Year
+                    Source Academic Year
                   </p>
 
                   <p className="mt-1 font-bold text-slate-900">
-                    {currentAcademicYear?.name || "Not configured"}
+                    {promotionSourceYear?.name || "Select an academic year"}
                   </p>
 
                   <p className="mt-1 text-xs text-slate-500">
