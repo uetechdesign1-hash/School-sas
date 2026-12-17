@@ -43,6 +43,29 @@ export function enrollmentKey(studentId: string, academicYearId: string) {
   return `${studentId}|${academicYearId}`;
 }
 
+export function resolveStudentYearPlacement({
+  student,
+  academicYearId,
+  enrollment,
+  billClassId,
+}: {
+  student: {
+    academic_year_id: string | null;
+    class_id: string | null;
+    section_id: string | null;
+  };
+  academicYearId: string;
+  enrollment?: { class_id: string | null; section_id: string | null } | null;
+  billClassId?: string | null;
+}) {
+  if (enrollment) return enrollment;
+  if (billClassId) return { class_id: billClassId, section_id: null };
+  if (student.academic_year_id === academicYearId) {
+    return { class_id: student.class_id, section_id: student.section_id };
+  }
+  return null;
+}
+
 export class SchoolScopeError extends Error {
   constructor(message = "Record belongs to a different school.") {
     super(message);

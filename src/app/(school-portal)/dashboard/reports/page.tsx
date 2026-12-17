@@ -96,6 +96,12 @@ type TransactionEntry = {
   credit: number | string | null;
 };
 
+type FeePayment = {
+  id: string;
+  payment_date: string;
+  amount: number | string | null;
+};
+
 type ExpenseRow = {
   id: string;
   expense_date: string;
@@ -524,6 +530,7 @@ export default function StatisticsPage() {
   const [journalLines, setJournalLines] = useState<JournalLine[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [transactionEntries, setTransactionEntries] = useState<TransactionEntry[]>([]);
+  const [feePayments, setFeePayments] = useState<FeePayment[]>([]);
   const [supersededTransactionIds, setSupersededTransactionIds] = useState<Set<string>>(new Set());
   const [expenseRows, setExpenseRows] = useState<ExpenseRow[]>([]);
   const [vendorPaymentRows, setVendorPaymentRows] = useState<VendorPaymentRow[]>([]);
@@ -612,6 +619,7 @@ export default function StatisticsPage() {
       const [
         transactionResult,
         transactionEntryResult,
+        feePaymentResult,
         supersededResult,
         expenseResult,
         vendorPaymentResult,
@@ -632,6 +640,15 @@ export default function StatisticsPage() {
               .select("transaction_id, account_id, debit, credit")
               .eq("school_id", schoolId)
               .order("transaction_id", { ascending: true })
+              .range(from, to),
+          ),
+          fetchAllReportRows<FeePayment>((from, to) =>
+            supabase
+              .from("fee_payments")
+              .select("id, payment_date, amount")
+              .eq("school_id", schoolId)
+              .order("payment_date", { ascending: true })
+              .order("id", { ascending: true })
               .range(from, to),
           ),
           fetchAllReportRows<{ transaction_id: string }>((from, to) =>
@@ -676,6 +693,9 @@ export default function StatisticsPage() {
       if (transactionEntryResult.error) {
         throw new Error(`Unable to load transaction entries: ${transactionEntryResult.error.message}`);
       }
+      if (feePaymentResult.error) {
+        throw new Error(`Unable to load fee payments: ${feePaymentResult.error.message}`);
+      }
       if (expenseResult.error) {
         throw new Error(`Unable to load expenses: ${expenseResult.error.message}`);
       }
@@ -694,6 +714,7 @@ export default function StatisticsPage() {
 
       setTransactions(transactionResult.data);
       setTransactionEntries(transactionEntryResult.data);
+      setFeePayments(feePaymentResult.data);
       setSupersededTransactionIds(
         supersededResult.error
           ? new Set()
@@ -756,6 +777,7 @@ export default function StatisticsPage() {
         accounts,
         journals,
         journalLines,
+        feePayments,
         transactions,
         transactionEntries,
         supersededTransactionIds,
@@ -799,6 +821,7 @@ export default function StatisticsPage() {
     accounts,
     journals,
     journalLines,
+    feePayments,
     transactions,
     transactionEntries,
     supersededTransactionIds,

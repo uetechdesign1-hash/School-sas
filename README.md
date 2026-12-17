@@ -28,6 +28,10 @@ When an admission fee is entered, the full amount is collected using the selecte
 
 Optional medical information is stored separately and is accessible only to active owners and admins of the student's school. Treat downloaded admission forms as confidential.
 
+## Fee Balance Reconciliation
+
+Apply `supabase/migrations/20261216110000_reconcile_fee_bill_balances_with_receipts.sql` to reconcile existing bill paid and pending balances against recorded fee receipts. Fee summaries and reports use receipt totals when present and bill paid totals only when no receipt records exist.
+
 ## Manual Journals
 
 Apply `supabase/migrations/20261114055807_manual_journal_book_consistency.sql` before deploying the updated journal page. Linked manual journals appear once in the cash and bank books; legacy-only entries remain visible. Saving or deleting a journal updates its accounting records atomically. Journals included in a bank reconciliation cannot be changed until the reconciliation is corrected.

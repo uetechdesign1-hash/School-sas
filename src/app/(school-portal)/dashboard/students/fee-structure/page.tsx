@@ -12,6 +12,13 @@ import {
   IndianRupee,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  calculateFeeReportRowTotals,
+  calculateMissingMandatoryFees,
+} from "@/lib/fees/missing-mandatory-fees";
+import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
+import { isCarryForwardDescription } from "@/lib/fees/carry-forward";
+import { resolveStudentYearPlacement } from "@/lib/students/enrollment-history";
 
 type Student = {
   id: string;
@@ -84,12 +91,16 @@ type FeeConcession = {
 type StructureRow = {
   id: string;
   academic_year_id: string;
-  class_id: string;
+  class_id: string | null;
+  active: boolean;
 };
 
 type StructureItem = {
   fee_structure_id: string;
   fee_category_id: string | null;
+  amount: number | null;
+  frequency: string | null;
+  mandatory: boolean;
 };
 
 type EnrollmentRow = {
@@ -304,12 +315,12 @@ function FeeStructureReport() {
 
         supabase
           .from("fee_structures")
-          .select("id, academic_year_id, class_id")
+          .select("id, academic_year_id, class_id, active")
           .eq("school_id", schoolId),
 
         supabase
           .from("fee_structure_items")
-          .select("fee_structure_id, fee_category_id")
+          .select("fee_structure_id, fee_category_id, amount, frequency, mandatory")
           .eq("school_id", schoolId),
       ]);
 
@@ -511,14 +522,12 @@ function FeeStructureReport() {
     const placementOf = (
       student: Student,
     ): { class_id: string | null; section_id: string | null } | null => {
-      const enrollment = enrollmentMap.get(`${student.id}|${year.id}`);
-      if (enrollment) return enrollment;
-      const derivedClass = billClassByYear.get(`${student.id}|${year.id}`);
-      if (derivedClass) return { class_id: derivedClass, section_id: null };
-      if (student.academic_year_id === year.id || year.is_current) {
-        return { class_id: student.class_id, section_id: student.section_id };
-      }
-      return null;
+      return resolveStudentYearPlacement({
+        student,
+        academicYearId: year.id,
+        enrollment: enrollmentMap.get(`${student.id}|${year.id}`),
+        billClassId: billClassByYear.get(`${student.id}|${year.id}`),
+      });
     };
 
     const visible: Array<{
@@ -565,48 +574,52 @@ function FeeStructureReport() {
 
     // Bills of the selected academic year for the shown students only.
     const visibleIds = new Set(visible.map((entry) => entry.student.id));
-    const studentById = new Map(students.map((student) => [student.id, student]));
     const studentOfBill = new Map<string, string>();
-    const assignedByStudent = new Map<string, number>();
-    const billedPaidByStudent = new Map<string, number>();
-    const pendingByStudent = new Map<string, number>();
-    for (const bill of bills) {
-      if ((bill.status || "").toLowerCase() === "cancelled") continue;
-      if (bill.academic_year_id !== year.id) continue;
-      if (!visibleIds.has(bill.student_id)) continue;
+    const visibleBills = bills.filter(
+      (bill) =>
+        (bill.status || "").toLowerCase() !== "cancelled" &&
+        bill.academic_year_id === year.id &&
+        visibleIds.has(bill.student_id),
+    );
+    for (const bill of visibleBills) {
       studentOfBill.set(bill.id, bill.student_id);
-      assignedByStudent.set(
-        bill.student_id,
-        round2((assignedByStudent.get(bill.student_id) || 0) + Number(bill.total_amount || 0)),
-      );
-      billedPaidByStudent.set(
-        bill.student_id,
-        round2((billedPaidByStudent.get(bill.student_id) || 0) + Number(bill.paid_amount || 0)),
-      );
-      if (
-        studentById.get(bill.student_id)?.status?.toLowerCase() === "active" &&
-        (bill.status || "").toLowerCase() !== "carried_forward"
-      ) {
-        pendingByStudent.set(
-          bill.student_id,
-          round2((pendingByStudent.get(bill.student_id) || 0) + Math.max(Number(bill.balance_amount || 0), 0)),
-        );
-      }
+    }
+    const activeStudentIds = new Set(
+      visible
+        .filter(({ student }) => student.status.toLowerCase() === "active")
+        .map(({ student }) => student.id),
+    );
+    const feeSummary = summarizeStudentFees(
+      visibleBills,
+      payments,
+      activeStudentIds,
+    );
+    const assignedByStudent = feeSummary.assignedByStudent;
+    const paidTotalByStudent = feeSummary.collectedByStudent;
+    const assignedCategoriesByStudent = new Map<string, Set<string>>();
+    for (const item of billItems) {
+      const studentId = studentOfBill.get(item.bill_id);
+      if (!studentId || !item.fee_category_id) continue;
+      if (isCarryForwardDescription(item.description)) continue;
+      const categories = assignedCategoriesByStudent.get(studentId) || new Set();
+      categories.add(item.fee_category_id);
+      assignedCategoriesByStudent.set(studentId, categories);
     }
 
-    const receiptPaidByStudent = new Map<string, number>();
-    for (const payment of payments) {
-      if (!payment.bill_id) continue;
-      const studentId = studentOfBill.get(payment.bill_id);
-      if (!studentId) continue;
-      receiptPaidByStudent.set(
-        studentId,
-        round2((receiptPaidByStudent.get(studentId) || 0) + Number(payment.amount || 0)),
+    const missingMandatoryByStudent = new Map<string, number>();
+    for (const { student, placement } of visible) {
+      missingMandatoryByStudent.set(
+        student.id,
+        activeStudentIds.has(student.id)
+          ? calculateMissingMandatoryFees(
+              year.id,
+              placement.class_id,
+              structures,
+              structureItems,
+              assignedCategoriesByStudent.get(student.id) || new Set(),
+            )
+          : 0,
       );
-    }
-    const paidTotalByStudent = new Map(billedPaidByStudent);
-    for (const [studentId, receiptTotal] of receiptPaidByStudent) {
-      paidTotalByStudent.set(studentId, receiptTotal);
     }
 
     const keyOfItem = (item: FeeBillItem) =>
@@ -631,29 +644,28 @@ function FeeStructureReport() {
       if (!labelByKey.has(key)) labelByKey.set(key, label);
     }
 
-    // Before any bill exists, fall back to the categories configured in the
-    // year's fee structures so the report still shows what will be charged.
-    if (usedKeys.size === 0) {
-      const yearStructureIds = new Set(
-        structures
-          .filter(
-            (structure) =>
-              structure.academic_year_id === year.id &&
-              (classId === "all" || structure.class_id === classId),
-          )
-          .map((structure) => structure.id),
-      );
-      for (const item of structureItems) {
-        if (!yearStructureIds.has(item.fee_structure_id)) continue;
-        if (!item.fee_category_id) continue;
-        const key = `c:${item.fee_category_id}`;
-        usedKeys.add(key);
-        if (!labelByKey.has(key)) {
-          labelByKey.set(
-            key,
-            categoryNames.get(item.fee_category_id) || "Fee",
-          );
-        }
+    // Include configured categories even when no bill has been assigned yet.
+    const applicableStructureIds = new Set(
+      structures
+        .filter(
+          (structure) =>
+            structure.active &&
+            structure.academic_year_id === year.id &&
+            (structure.class_id === null ||
+              (classId === "all" || structure.class_id === classId)),
+        )
+        .map((structure) => structure.id),
+    );
+    for (const item of structureItems) {
+      if (!applicableStructureIds.has(item.fee_structure_id)) continue;
+      if (!item.fee_category_id) continue;
+      const key = `c:${item.fee_category_id}`;
+      usedKeys.add(key);
+      if (!labelByKey.has(key)) {
+        labelByKey.set(
+          key,
+          categoryNames.get(item.fee_category_id) || "Fee",
+        );
       }
     }
 
@@ -716,6 +728,16 @@ function FeeStructureReport() {
       }
 
       const concession = round2(concessionByStudent[student.id] || 0);
+      const total = round2(
+        paidTotalByStudent.get(student.id) ?? paidTotal,
+      );
+      const { assigned, pending } = calculateFeeReportRowTotals(
+        assignedByStudent.get(student.id) || 0,
+        concession,
+        total,
+        missingMandatoryByStudent.get(student.id) || 0,
+        activeStudentIds.has(student.id),
+      );
 
       return {
         studentId: student.id,
@@ -728,11 +750,11 @@ function FeeStructureReport() {
           (placement.section_id
             ? sectionMap.get(placement.section_id)?.name
             : undefined) || "—",
-        assigned: round2(assignedByStudent.get(student.id) || 0),
+        assigned,
         paid,
         concession,
-        total: round2(paidTotalByStudent.get(student.id) ?? paidTotal),
-        pending: round2(pendingByStudent.get(student.id) || 0),
+        total,
+        pending,
       };
     });
 
@@ -1315,10 +1337,11 @@ function FeeStructureReport() {
           that category during {yearLabel} — multiple payments are added
           together (for example ₹2,000 in June + ₹2,000 in August shows
           ₹4,000), and categories with no payment show 0. The Concession column
-          lists the concession given for the year. Fee Assigned is the bill
-          total after concessions, Total is the amount actually paid, and
-          Pending Fee is the remaining collectible balance. Inactive students
-          keep their payment history and show no collectible pending fee.
+          lists the concession given for the year. Fee Assigned is before
+          concessions, Total is the amount actually paid, and Pending Fee for
+          active students is assigned minus concession and collection. When a
+          bill is missing, mandatory fees from the selected-year structure are
+          included. Discontinued students show zero pending.
         </p>
       </div>
     </div>

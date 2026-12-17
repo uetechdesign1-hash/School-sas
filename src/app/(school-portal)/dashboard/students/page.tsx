@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   BadgePercent,
@@ -17,9 +17,17 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { annualAmount } from "@/lib/fees/year-bill";
 import { createClient } from "@/lib/supabase/client";
 import { pagedRead } from "@/lib/supabase/paged-read";
-import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
+import {
+  calculateCarriedForwardAmount,
+  isCarryForwardFromEarlierAcademicYear,
+  summarizeAcademicYearFeeTotals,
+  summarizeStudentFees,
+  sumStudentPaymentsForYear,
+} from "@/lib/fees/student-fee-summary";
+import { resolveStudentYearPlacement } from "@/lib/students/enrollment-history";
 
 type StudentStatus =
   | "active"
@@ -72,11 +80,27 @@ type PromotionForm = {
   targetSectionId: string;
 };
 
+type FeeStructure = {
+  id: string;
+  academic_year_id: string;
+  class_id: string | null;
+  active: boolean;
+};
+
+type FeeStructureItem = {
+  fee_structure_id: string;
+  amount: number;
+  frequency: string;
+  mandatory: boolean;
+};
+
 export default function StudentsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
+  const [feeStructures, setFeeStructures] = useState<FeeStructure[]>([]);
+  const [feeStructureItems, setFeeStructureItems] = useState<FeeStructureItem[]>([]);
   const [role, setRole] = useState("");
 
   // Fee totals across ALL students of ALL classes (canonical fee_bills source,
@@ -97,13 +121,40 @@ export default function StudentsPage() {
     }>
   >([]);
   const [yearPayments, setYearPayments] = useState<
-    Array<{ bill_id: string | null; amount: number | null }>
+    Array<{
+      bill_id: string | null;
+      student_id: string | null;
+      payment_date: string | null;
+      amount: number | null;
+    }>
   >([]);
   const [yearConcessions, setYearConcessions] = useState<
     Array<{ student_id: string; bill_id: string | null; amount: number }>
   >([]);
   const [yearCarryForwards, setYearCarryForwards] = useState<
-    Array<{ student_id: string; to_academic_year_id: string; amount: number; status: string | null }>
+    Array<{
+      student_id: string;
+      to_academic_year_id: string;
+      source_bill_id: string | null;
+      source_academic_year_id: string | null;
+      target_bill_id?: string | null;
+      amount: number;
+      paid_amount: number;
+      status: string | null;
+    }>
+  >([]);
+  const [yearCarryForwardItems, setYearCarryForwardItems] = useState<
+    Array<{
+      id: string;
+      bill_id: string;
+      description: string | null;
+      net_amount: number | null;
+      amount: number | null;
+      discount: number | null;
+    }>
+  >([]);
+  const [yearPaymentAllocations, setYearPaymentAllocations] = useState<
+    Array<{ fee_bill_item_id: string | null; amount: number | null }>
   >([]);
   // "studentId|yearId" -> class derived from the fee structure of that year's bill
   const [billClassByYear, setBillClassByYear] = useState<Map<string, string>>(new Map());
@@ -116,6 +167,7 @@ export default function StudentsPage() {
   const [status, setStatus] = useState("all");
   const [classId, setClassId] = useState("all");
   const [sectionId, setSectionId] = useState("all");
+  const [carryForwardFilter, setCarryForwardFilter] = useState("all");
 
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [promotionOpen, setPromotionOpen] = useState(false);
@@ -194,6 +246,7 @@ export default function StudentsPage() {
         sectionsResult,
         yearsResult,
         feeStructuresResult,
+        feeStructureItemsResult,
         feeBillsResult,
         feeBillItemsResult,
         feeConcessionsResult,
@@ -257,6 +310,15 @@ export default function StudentsPage() {
 
         pagedRead((from, to) =>
           supabase
+            .from("fee_structure_items")
+            .select("fee_structure_id, amount, frequency, mandatory")
+            .eq("school_id", schoolId)
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
+
+        pagedRead((from, to) =>
+          supabase
             .from("fee_bills")
             .select("id, student_id, academic_year_id, bill_date, total_amount, paid_amount, balance_amount, status")
             .eq("school_id", schoolId)
@@ -266,7 +328,7 @@ export default function StudentsPage() {
         pagedRead((from, to) =>
           supabase
             .from("fee_bill_items")
-            .select("bill_id, fee_structure_id")
+            .select("id, bill_id, fee_structure_id, description, net_amount, amount, discount")
             .eq("school_id", schoolId)
             .order("id", { ascending: true })
             .range(from, to),
@@ -282,7 +344,7 @@ export default function StudentsPage() {
         pagedRead((from, to) =>
           supabase
             .from("fee_payments")
-            .select("bill_id, amount")
+            .select("bill_id, student_id, payment_date, amount")
             .eq("school_id", schoolId)
             .order("id", { ascending: true })
             .range(from, to),
@@ -309,6 +371,10 @@ export default function StudentsPage() {
         throw feeStructuresResult.error;
       }
 
+      if (feeStructureItemsResult.error) {
+        throw feeStructureItemsResult.error;
+      }
+
       if (feeBillsResult.error) {
         throw feeBillsResult.error;
       }
@@ -332,12 +398,7 @@ export default function StudentsPage() {
       // Only mandatory items are included automatically. Optional items are
       // student-specific and remain represented by an existing current-year
       // bill when one has been assigned.
-      const structures = (feeStructuresResult.data || []) as Array<{
-        id: string;
-        academic_year_id: string;
-        class_id: string;
-        active: boolean;
-      }>;
+      const structures = (feeStructuresResult.data || []) as FeeStructure[];
 
       const bills = (feeBillsResult.data || []) as Array<{
         id: string;
@@ -354,6 +415,14 @@ export default function StudentsPage() {
       setClasses(loadedClasses);
       setSections(loadedSections);
       setAcademicYears(loadedYears);
+      setFeeStructures(structures);
+      setFeeStructureItems(
+        (feeStructureItemsResult.data || []).map((item) => ({
+          ...item,
+          amount: Number(item.amount || 0),
+          mandatory: Boolean(item.mandatory),
+        })) as FeeStructureItem[],
+      );
 
       // Keep the raw rows; totals are computed per selected academic year.
       // Bills saved without an academic year belong to the year whose dates
@@ -385,6 +454,8 @@ export default function StudentsPage() {
       setYearPayments(
         (feePaymentsResult.data || []) as Array<{
           bill_id: string | null;
+          student_id: string | null;
+          payment_date: string | null;
           amount: number | null;
         }>,
       );
@@ -423,7 +494,7 @@ export default function StudentsPage() {
       const allCarryResult = await pagedRead((from, to) =>
         supabase
           .from("fee_carry_forwards")
-          .select("student_id, to_academic_year_id, amount, status")
+          .select("student_id, to_academic_year_id, source_bill_id, source_academic_year_id, target_bill_id, amount, paid_amount, status")
           .eq("school_id", schoolId)
           .order("id", { ascending: true })
           .range(from, to),
@@ -433,8 +504,37 @@ export default function StudentsPage() {
         (allCarryResult.data || []) as Array<{
           student_id: string;
           to_academic_year_id: string;
+          source_bill_id: string | null;
+          source_academic_year_id: string | null;
+          target_bill_id?: string | null;
           amount: number;
+          paid_amount: number;
           status: string | null;
+        }>,
+      );
+      setYearCarryForwardItems(
+        (feeBillItemsResult.data || []) as Array<{
+          id: string;
+          bill_id: string;
+          description: string | null;
+          net_amount: number | null;
+          amount: number | null;
+          discount: number | null;
+        }>,
+      );
+      const allocationsResult = await pagedRead((from, to) =>
+        supabase
+          .from("fee_payment_allocations")
+          .select("fee_bill_item_id, amount")
+          .eq("school_id", schoolId)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
+      if (allocationsResult.error) throw allocationsResult.error;
+      setYearPaymentAllocations(
+        (allocationsResult.data || []) as Array<{
+          fee_bill_item_id: string | null;
+          amount: number | null;
         }>,
       );
 
@@ -501,27 +601,79 @@ export default function StudentsPage() {
     }
   }, [filteredSections, sectionId]);
 
-  const feeYearIsCurrent = useMemo(
-    () => academicYears.find((year) => year.id === feeYearId)?.is_current ?? true,
-    [academicYears, feeYearId],
-  );
+  const carryForwardsForYear = useMemo(() => {
+    const sourceBillById = new Map(yearBills.map((bill) => [bill.id, bill]));
+    return yearCarryForwards.filter((carry) => {
+      if (carry.to_academic_year_id !== feeYearId) return false;
+      const sourceYearId =
+        (carry.source_bill_id
+          ? sourceBillById.get(carry.source_bill_id)?.academic_year_id
+          : null) || carry.source_academic_year_id;
+      return isCarryForwardFromEarlierAcademicYear(
+        sourceYearId,
+        feeYearId,
+        academicYears,
+      );
+    });
+  }, [yearBills, yearCarryForwards, feeYearId, academicYears]);
+
+  const oldFeeByStudent = useMemo(() => {
+    const carryForwardsByStudent = new Map<
+      string,
+      typeof yearCarryForwards
+    >();
+    for (const carry of carryForwardsForYear) {
+      const studentCarryForwards =
+        carryForwardsByStudent.get(carry.student_id) || [];
+      studentCarryForwards.push(carry);
+      carryForwardsByStudent.set(carry.student_id, studentCarryForwards);
+    }
+
+    const amounts = new Map<string, number>();
+    for (const [studentId, carryForwards] of carryForwardsByStudent) {
+      amounts.set(
+        studentId,
+        calculateCarriedForwardAmount(
+          carryForwards,
+          yearBills,
+          yearPayments,
+          yearCarryForwardItems,
+          yearPaymentAllocations,
+        ),
+      );
+    }
+    return amounts;
+  }, [
+    carryForwardsForYear,
+    yearBills,
+    yearPayments,
+    yearCarryForwardItems,
+    yearPaymentAllocations,
+  ]);
 
   // Class/section of a student in the selected academic year.
-  function classForYear(student: Student) {
-    const enrollment = enrollmentByYear.get(`${student.id}|${feeYearId}`);
-    if (enrollment) return enrollment;
-    const billDerivedClass = billClassByYear.get(`${student.id}|${feeYearId}`);
-    if (billDerivedClass) return { class_id: billDerivedClass, section_id: null };
-    if (!feeYearId || student.academic_year_id === feeYearId || feeYearIsCurrent) {
-      return { class_id: student.class_id, section_id: student.section_id };
-    }
-    return null;
-  }
+  const classForYear = useCallback(
+    (student: Student) => {
+      if (!feeYearId) return null;
+      return resolveStudentYearPlacement({
+        student,
+        academicYearId: feeYearId,
+        enrollment: enrollmentByYear.get(`${student.id}|${feeYearId}`),
+        billClassId: billClassByYear.get(`${student.id}|${feeYearId}`),
+      });
+    },
+    [enrollmentByYear, billClassByYear, feeYearId],
+  );
+
+  const yearStudents = useMemo(
+    () => students.filter((student) => classForYear(student)),
+    [students, classForYear],
+  );
 
   const filteredStudents = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return students.filter((student) => {
+    return yearStudents.filter((student) => {
       const fullName = [
         student.first_name,
         student.middle_name,
@@ -542,7 +694,6 @@ export default function StudentsPage() {
 
       const yearClass = classForYear(student);
 
-      // Browsing a past year hides students who were not enrolled then.
       if (!yearClass) return false;
 
       const matchesClass =
@@ -551,15 +702,32 @@ export default function StudentsPage() {
       const matchesSection =
         sectionId === "all" || yearClass.section_id === sectionId;
 
+      const matchesCarryForward =
+        carryForwardFilter === "all" ||
+        (oldFeeByStudent.get(student.id) || 0) > 0;
+
       return (
         matchesSearch &&
         matchesStatus &&
         matchesClass &&
-        matchesSection
+        matchesSection &&
+        matchesCarryForward
       );
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [students, search, status, classId, sectionId, feeYearId, enrollmentByYear, billClassByYear, feeYearIsCurrent]);
+  }, [
+    yearStudents,
+    search,
+    status,
+    classId,
+    sectionId,
+    feeYearId,
+    enrollmentByYear,
+    billClassByYear,
+    carryForwardFilter,
+    oldFeeByStudent,
+    classForYear,
+  ]);
 
   const feeTotals = useMemo(() => {
     const studentIds = new Set(filteredStudents.map((student) => student.id));
@@ -573,7 +741,43 @@ export default function StudentsPage() {
         bill.academic_year_id === feeYearId &&
         studentIds.has(bill.student_id),
     );
-    const summary = summarizeStudentFees(billsOfYear, yearPayments, activeStudentIds);
+    const summary = summarizeStudentFees(
+      billsOfYear,
+      yearPayments,
+      activeStudentIds,
+    );
+    const selectedYear = academicYears.find((year) => year.id === feeYearId);
+    const billByStudent = new Map(
+      billsOfYear.map((bill) => [bill.student_id, bill]),
+    );
+    const currentYearStructures = feeStructures.filter(
+      (structure) => structure.active && structure.academic_year_id === feeYearId,
+    );
+    const expectedFeesWithoutBills = selectedYear
+      ? filteredStudents.reduce((total, student) => {
+          if (billByStudent.has(student.id)) return total;
+          const studentClass = classForYear(student)?.class_id;
+          if (!studentClass) return total;
+          const structure =
+            currentYearStructures.find((item) => item.class_id === studentClass) ||
+            currentYearStructures.find((item) => item.class_id === null);
+          if (!structure) return total;
+
+          return (
+            total +
+            feeStructureItems
+              .filter(
+                (item) =>
+                  item.fee_structure_id === structure.id && item.mandatory,
+              )
+              .reduce(
+                (feeTotal, item) =>
+                  feeTotal + annualAmount(item.amount, item.frequency),
+                0,
+              )
+          );
+        }, 0)
+      : 0;
 
     let concession = 0;
     for (const item of yearConcessions) {
@@ -582,51 +786,79 @@ export default function StudentsPage() {
       }
     }
 
-    let oldFee = 0;
-    for (const item of yearCarryForwards) {
-      if (
-        item.to_academic_year_id !== feeYearId ||
-        !studentIds.has(item.student_id) ||
-        String(item.status || "").toLowerCase() === "cancelled"
-      ) {
-        continue;
-      }
-      oldFee += Math.max(Number(item.amount || 0), 0);
-    }
+    const oldFee = calculateCarriedForwardAmount(
+      carryForwardsForYear.filter((item) => studentIds.has(item.student_id)),
+      yearBills,
+      yearPayments,
+      yearCarryForwardItems,
+      yearPaymentAllocations,
+    );
+    const unappliedOldFee = calculateCarriedForwardAmount(
+      carryForwardsForYear.filter(
+        (item) =>
+          studentIds.has(item.student_id) &&
+          String(item.status || "").toLowerCase() === "pending" &&
+          !item.target_bill_id,
+      ),
+      yearBills,
+      yearPayments,
+      yearCarryForwardItems,
+      yearPaymentAllocations,
+    );
 
-    // Bill totals already include the carried-forward lines.
-    return {
-      overall: Math.max(summary.assigned - oldFee, 0),
-      oldFee,
-      collected: summary.collected,
-      pending: summary.pending,
+    const collected = selectedYear
+      ? sumStudentPaymentsForYear(yearPayments, studentIds, selectedYear)
+      : summary.collected;
+    const totals = summarizeAcademicYearFeeTotals({
+      assigned: summary.assigned,
+      expectedFeesWithoutBills,
       concession,
-    };
-  }, [yearBills, yearPayments, yearConcessions, yearCarryForwards, feeYearId, filteredStudents]);
+      collected,
+      pending: summary.pending,
+      oldFee,
+      unappliedOldFee,
+    });
 
-  const activeCount = students.filter(
+    return {
+      ...totals,
+      outstandingByBillId: summary.outstandingByBillId,
+    };
+  }, [
+    yearBills,
+    yearPayments,
+    yearConcessions,
+    carryForwardsForYear,
+    yearCarryForwardItems,
+    yearPaymentAllocations,
+    feeYearId,
+    filteredStudents,
+    academicYears,
+    feeStructures,
+    feeStructureItems,
+    classForYear,
+  ]);
+
+  const activeCount = yearStudents.filter(
     (student) => student.status === "active",
   ).length;
 
-  const inactiveCount = students.filter(
+  const inactiveCount = yearStudents.filter(
     (student) => student.status === "inactive",
   ).length;
 
-  const currentAcademicYear = useMemo(() => {
-    return academicYears.find((year) => year.is_current) || null;
-  }, [academicYears]);
+  const promotionSourceYear = useMemo(
+    () => academicYears.find((year) => year.id === feeYearId) || null,
+    [academicYears, feeYearId],
+  );
 
   const targetAcademicYearOptions = useMemo(() => {
-    if (!currentAcademicYear) {
-      return academicYears;
-    }
-
+    if (!promotionSourceYear) return [];
     return academicYears.filter(
       (year) =>
-        year.id !== currentAcademicYear.id &&
-        year.start_date > currentAcademicYear.start_date,
+        year.id !== promotionSourceYear.id &&
+        year.start_date > promotionSourceYear.start_date,
     );
-  }, [academicYears, currentAcademicYear]);
+  }, [academicYears, promotionSourceYear]);
 
   const promotionSections = useMemo(() => {
     if (!promotionForm.targetClassId) {
@@ -682,7 +914,7 @@ export default function StudentsPage() {
   }
 
   function openPromotion(studentIds: string[]) {
-    if (!isPrincipal) return;
+    if (!canPromoteStudents || !promotionSourceYear) return;
 
     if (studentIds.length === 0) {
       return;
@@ -710,8 +942,8 @@ export default function StudentsPage() {
   }
 
   async function promoteStudents() {
-    if (!isPrincipal) {
-      setPromotionError("Only the Principal can promote students.");
+    if (!canPromoteStudents) {
+      setPromotionError("Only a school administrator can promote students.");
       return;
     }
 
@@ -719,9 +951,9 @@ export default function StudentsPage() {
       return;
     }
 
-    if (!currentAcademicYear) {
+    if (!promotionSourceYear) {
       setPromotionError(
-        "No current academic year is configured for this school.",
+        "Select the academic year the students are currently enrolled in.",
       );
       return;
     }
@@ -731,9 +963,9 @@ export default function StudentsPage() {
       return;
     }
 
-    if (promotionForm.targetAcademicYearId === currentAcademicYear.id) {
+    if (promotionForm.targetAcademicYearId === promotionSourceYear.id) {
       setPromotionError(
-        "Target academic year must be different from the current academic year.",
+        "Target academic year must be different from the source academic year.",
       );
       return;
     }
@@ -751,12 +983,12 @@ export default function StudentsPage() {
     const invalidStudents = selectedStudents.filter(
       (student) =>
         student.status !== "active" ||
-        student.academic_year_id !== currentAcademicYear.id,
+        student.academic_year_id !== promotionSourceYear.id,
     );
 
     if (invalidStudents.length > 0) {
       setPromotionError(
-        `${invalidStudents.length} selected student(s) are not active students in the current academic year.`,
+        `${invalidStudents.length} selected student(s) are not active students in the selected source academic year.`,
       );
       return;
     }
@@ -796,7 +1028,7 @@ export default function StudentsPage() {
         "promote_students",
         {
           p_school_id: membership.school_id,
-          p_from_academic_year_id: currentAcademicYear.id,
+          p_from_academic_year_id: promotionSourceYear.id,
           p_to_academic_year_id: promotionForm.targetAcademicYearId,
           p_to_class_id: promotionForm.targetClassId,
           p_to_section_id: promotionForm.targetSectionId,
@@ -810,6 +1042,7 @@ export default function StudentsPage() {
 
       closePromotion();
       clearSelection();
+      setFeeYearId(promotionForm.targetAcademicYearId);
       await loadStudents();
     } catch (promotionErrorResult) {
       console.error("PROMOTION ERROR:", promotionErrorResult);
@@ -881,9 +1114,22 @@ export default function StudentsPage() {
     setStatus("all");
     setClassId("all");
     setSectionId("all");
+    setCarryForwardFilter("all");
   }
 
   const isPrincipal = role === "owner";
+  const canPromoteStudents = [
+    "owner",
+    "admin",
+    "principal",
+    "school_admin",
+  ].includes(role);
+  const canEditStudentPlacement = [
+    "owner",
+    "admin",
+    "principal",
+    "school_admin",
+  ].includes(role);
 
   return (
     <div className="p-4 md:p-6">
@@ -897,8 +1143,8 @@ export default function StudentsPage() {
             </h1>
 
             <p className="mt-1 text-sm text-slate-500">
-              {isPrincipal
-                ? "Manage students, outstanding fees and academic promotion."
+              {canEditStudentPlacement
+                ? "Manage student details, class/year placement and fee records."
                 : "Find students, review fee balances and collect fees."}
             </p>
           </div>
@@ -912,20 +1158,20 @@ export default function StudentsPage() {
               Fee Structure
             </Link>
 
+            {canPromoteStudents && selectedStudentIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => openPromotion(selectedStudentIds)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+              >
+                <ArrowRight size={17} />
+                Promote {selectedStudentIds.length} Student
+                {selectedStudentIds.length === 1 ? "" : "s"}
+              </button>
+            )}
+
             {isPrincipal && (
               <>
-                {selectedStudentIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => openPromotion(selectedStudentIds)}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
-                  >
-                    <ArrowRight size={17} />
-                    Promote {selectedStudentIds.length} Student
-                    {selectedStudentIds.length === 1 ? "" : "s"}
-                  </button>
-                )}
-
                 <Link
                   href="/dashboard/students/import"
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm font-semibold text-emerald-700 shadow-sm transition hover:bg-emerald-100"
@@ -947,7 +1193,7 @@ export default function StudentsPage() {
         </div>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <Stat title="Total Students" value={students.length} />
+          <Stat title="Total Students" value={yearStudents.length} />
           <Stat title="Active" value={activeCount} />
           <Stat title="Inactive" value={inactiveCount} />
         </div>
@@ -964,7 +1210,10 @@ export default function StudentsPage() {
           <select
             id="fee-year"
             value={feeYearId}
-            onChange={(event) => setFeeYearId(event.target.value)}
+            onChange={(event) => {
+              setFeeYearId(event.target.value);
+              setSelectedStudentIds([]);
+            }}
             className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
           >
             {academicYears.map((year) => (
@@ -1023,7 +1272,7 @@ export default function StudentsPage() {
         </div>
 
         <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
             <input
               type="search"
               value={search}
@@ -1080,15 +1329,25 @@ export default function StudentsPage() {
               <option value="completed">Completed</option>
               <option value="alumni">Alumni</option>
             </select>
+
+            <select
+              value={carryForwardFilter}
+              onChange={(event) => setCarryForwardFilter(event.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+            >
+              <option value="all">All Students</option>
+              <option value="outstanding">Has Outstanding Old Fee</option>
+            </select>
           </div>
 
           {(search ||
             status !== "all" ||
             classId !== "all" ||
-            sectionId !== "all") && (
+            sectionId !== "all" ||
+            carryForwardFilter !== "all") && (
             <div className="mt-3 flex items-center justify-between gap-3">
               <p className="text-xs text-slate-500">
-                Showing {filteredStudents.length} of {students.length} students
+                Showing {filteredStudents.length} of {yearStudents.length} students
               </p>
 
               <button
@@ -1165,7 +1424,9 @@ export default function StudentsPage() {
                   ? isPrincipal
                     ? "Add your first student to get started."
                     : "Ask the Principal to add the first student."
-                  : "Try changing your search or filters."}
+                  : yearStudents.length === 0
+                    ? "No students are assigned to this academic year yet. Select the previous year to promote students into this year."
+                    : "Try changing your search or filters."}
               </p>
 
               {students.length === 0 && isPrincipal ? (
@@ -1190,7 +1451,7 @@ export default function StudentsPage() {
               <table className="min-w-full">
                 <thead className="border-b border-slate-200 bg-slate-50">
                   <tr>
-                    {isPrincipal && (
+                    {canPromoteStudents && (
                       <th className="w-12 px-4 py-4 text-center">
                         <button
                           type="button"
@@ -1247,7 +1508,7 @@ export default function StudentsPage() {
                       Outstanding Fee
                     </th>
 
-                    {isPrincipal && (
+                    {canEditStudentPlacement && (
                       <th className="px-5 py-4 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
                         Actions
                       </th>
@@ -1269,8 +1530,17 @@ export default function StudentsPage() {
 
                     const outstanding = student.status === "active"
                       ? yearBills
-                          .filter((bill) => bill.student_id === student.id && bill.academic_year_id === feeYearId)
-                          .reduce((sum, bill) => sum + Math.max(Number(bill.balance_amount || 0), 0), 0)
+                      .filter(
+                        (bill) =>
+                          bill.student_id === student.id &&
+                          bill.academic_year_id === feeYearId,
+                      )
+                      .reduce(
+                        (sum, bill) =>
+                          sum +
+                          (feeTotals.outstandingByBillId.get(bill.id) || 0),
+                        0,
+                      )
                       : 0;
                     const selected = selectedStudentIds.includes(student.id);
 
@@ -1283,7 +1553,7 @@ export default function StudentsPage() {
                             : "transition hover:bg-slate-50"
                         }
                       >
-                        {isPrincipal && (
+                        {canPromoteStudents && (
                           <td className="px-4 py-4 text-center">
                             <button
                               type="button"
@@ -1318,7 +1588,7 @@ export default function StudentsPage() {
                             )}
 
                             <div>
-                              {isPrincipal ? (
+                              {canEditStudentPlacement ? (
                                 <Link
                                   href={`/dashboard/students/${student.id}`}
                                   className="font-semibold text-slate-900 hover:text-blue-700"
@@ -1389,25 +1659,25 @@ export default function StudentsPage() {
                           )}
                         </td>
 
-                        {isPrincipal && (
+                        {canEditStudentPlacement && (
                           <td className="px-5 py-4">
                             <div className="flex justify-end gap-2">
-                            {isPrincipal && (
+                            {canPromoteStudents && (
                               <button
                                 type="button"
                                 onClick={() => openPromotion([student.id])}
                                 disabled={
                                   student.status !== "active" ||
-                                  !currentAcademicYear ||
-                                  student.academic_year_id !== currentAcademicYear.id
+                                  !promotionSourceYear ||
+                                  student.academic_year_id !== promotionSourceYear.id
                                 }
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
                                 title={
                                   student.status !== "active"
                                     ? "Only active students can be promoted"
                                     : student.academic_year_id !==
-                                        currentAcademicYear?.id
-                                      ? "Student is not in the current academic year"
+                                        promotionSourceYear?.id
+                                      ? "Student is not in the selected academic year"
                                       : "Promote student"
                                 }
                               >
@@ -1416,6 +1686,13 @@ export default function StudentsPage() {
                               </button>
                             )}
 
+                            <Link
+                              href={`/dashboard/students/${student.id}`}
+                              className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-600 hover:bg-blue-50"
+                            >
+                              Edit
+                            </Link>
+
                             {isPrincipal && (
                               <>
                                 <Link
@@ -1423,12 +1700,6 @@ export default function StudentsPage() {
                                   className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                                 >
                                   View
-                                </Link>
-                                <Link
-                                  href={`/dashboard/students/${student.id}`}
-                                  className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-600 hover:bg-blue-50"
-                                >
-                                  Edit
                                 </Link>
 
                                 <button
@@ -1488,11 +1759,11 @@ export default function StudentsPage() {
               <div className="space-y-5 p-6">
                 <div className="rounded-2xl bg-slate-50 p-4">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                    Current Academic Year
+                    Source Academic Year
                   </p>
 
                   <p className="mt-1 font-bold text-slate-900">
-                    {currentAcademicYear?.name || "Not configured"}
+                    {promotionSourceYear?.name || "Select an academic year"}
                   </p>
 
                   <p className="mt-1 text-xs text-slate-500">

@@ -21,7 +21,11 @@ import {
 } from "lucide-react";
 import { generateFeeLedgerPDF } from "@/lib/fees/generateFeeLedger";
 import { loadBillClassLabels, loadEnrollmentLabels, enrollmentKey } from "@/lib/students/enrollment-history";
-import { summarizeStudentFees } from "@/lib/fees/student-fee-summary";
+import {
+  calculateCarriedForwardAmount,
+  isCarryForwardFromEarlierAcademicYear,
+  summarizeStudentFees,
+} from "@/lib/fees/student-fee-summary";
 import { pagedRead } from "@/lib/supabase/paged-read";
 
 type Gender =
@@ -136,6 +140,12 @@ export default function StudentDetailsPage() {
   const [editing, setEditing] =
     useState(false);
 
+  const [canEditStudent, setCanEditStudent] =
+    useState(false);
+
+  const [isPrincipal, setIsPrincipal] =
+    useState(false);
+
   const [error, setError] =
     useState("");
 
@@ -238,8 +248,7 @@ export default function StudentDetailsPage() {
         createClient(),
         student.school_id,
         studentId,
-        summaryYearId,
-        student.status
+        summaryYearId
       );
     };
 
@@ -276,9 +285,7 @@ export default function StudentDetailsPage() {
     } =
       await supabase
         .from("school_users")
-        .select(
-          "school_id, role, is_active"
-        )
+        .select("school_id, role, is_active")
         .eq(
           "user_id",
           user.id
@@ -299,6 +306,12 @@ export default function StudentDetailsPage() {
         "Your account is not assigned to a school."
       );
     }
+
+    const role = String(membership.role || "").toLowerCase();
+    setCanEditStudent(
+      ["owner", "admin", "principal", "school_admin"].includes(role),
+    );
+    setIsPrincipal(role === "owner");
 
     return membership.school_id;
   }
@@ -594,8 +607,7 @@ export default function StudentDetailsPage() {
     supabase: ReturnType<typeof createClient>,
     schoolId: string,
     studentId: string,
-    academicYearId: string,
-    studentStatus: string | null | undefined
+    academicYearId: string
   ) {
     setFeeSummaryLoading(true);
 
@@ -631,7 +643,7 @@ export default function StudentDetailsPage() {
         pagedRead((from, to) =>
           supabase
             .from("fee_carry_forwards")
-            .select("amount, status")
+            .select("source_bill_id, source_academic_year_id, target_bill_id, amount, paid_amount, status")
             .eq("school_id", schoolId)
             .eq("student_id", studentId)
             .eq("to_academic_year_id", academicYearId)
@@ -664,19 +676,81 @@ export default function StudentDetailsPage() {
         );
       });
       const billIds = yearBills.map((bill) => bill.id);
-      const paymentResult = billIds.length
+      if (carryForwardResult.error) throw carryForwardResult.error;
+      const billById = new Map(
+        (billsResult.data || []).map((bill) => [bill.id, bill]),
+      );
+      const carryForwards = ((carryForwardResult.data || []) as Array<{
+        source_bill_id: string | null;
+        source_academic_year_id: string | null;
+        target_bill_id: string | null;
+        amount: number | null;
+        paid_amount: number | null;
+        status: string | null;
+      }>).filter((item) => {
+        const sourceBill = item.source_bill_id
+          ? billById.get(item.source_bill_id)
+          : null;
+        const sourceYearId =
+          sourceBill?.academic_year_id || item.source_academic_year_id;
+
+        return isCarryForwardFromEarlierAcademicYear(
+          sourceYearId,
+          academicYearId,
+          academicYears,
+        );
+      });
+      const sourceBillIds = carryForwards
+        .map((item) => item.source_bill_id)
+        .filter((id): id is string => Boolean(id));
+      const paymentBillIds = Array.from(new Set([...billIds, ...sourceBillIds]));
+      const paymentResult = paymentBillIds.length
         ? await pagedRead((from, to) =>
             supabase
               .from("fee_payments")
               .select("bill_id, amount")
               .eq("school_id", schoolId)
               .eq("student_id", studentId)
-              .in("bill_id", billIds)
+              .in("bill_id", paymentBillIds)
               .order("id", { ascending: true })
               .range(from, to),
           )
         : { data: [], error: null };
       if (paymentResult.error) throw paymentResult.error;
+      const targetBillIds = Array.from(
+        new Set(
+          carryForwards
+            .map((item) => item.target_bill_id)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      const carryBillItemsResult = targetBillIds.length
+        ? await pagedRead((from, to) =>
+            supabase
+              .from("fee_bill_items")
+              .select("id, bill_id, description, net_amount, amount, discount")
+              .eq("school_id", schoolId)
+              .in("bill_id", targetBillIds)
+              .order("id", { ascending: true })
+              .range(from, to),
+          )
+        : { data: [], error: null };
+      if (carryBillItemsResult.error) throw carryBillItemsResult.error;
+      const carryBillItemIds = (carryBillItemsResult.data || []).map(
+        (item) => item.id,
+      );
+      const carryAllocationsResult = carryBillItemIds.length
+        ? await pagedRead((from, to) =>
+            supabase
+              .from("fee_payment_allocations")
+              .select("fee_bill_item_id, amount")
+              .eq("school_id", schoolId)
+              .in("fee_bill_item_id", carryBillItemIds)
+              .order("id", { ascending: true })
+              .range(from, to),
+          )
+        : { data: [], error: null };
+      if (carryAllocationsResult.error) throw carryAllocationsResult.error;
 
       const concessions =
         (concessionsResult.data ||
@@ -685,34 +759,49 @@ export default function StudentDetailsPage() {
           bill_id: string | null;
         }>;
 
-      if (carryForwardResult.error) throw carryForwardResult.error;
-      const carryForwards = (carryForwardResult.data || []) as Array<{
-          amount: number | null;
-          status: string | null;
-        }>;
-
       const feeTotals = summarizeStudentFees(
         yearBills,
-        paymentResult.data || [],
-        studentStatus === "active" ? new Set([studentId]) : new Set(),
+        (paymentResult.data || []).filter((payment) =>
+          billIds.includes(payment.bill_id || ""),
+        ),
+        student?.status === "active" ? new Set([studentId]) : new Set(),
       );
       let concession = 0;
-      let oldFee = 0;
-
       for (const item of concessions) {
         if (item.bill_id && feeTotals.billIds.has(item.bill_id)) {
           concession += Math.max(Number(item.amount || 0), 0);
         }
       }
 
-      for (const item of carryForwards) {
-        if (["cancelled", "void"].includes(String(item.status || "").toLowerCase())) continue;
-        oldFee += Math.max(Number(item.amount || 0), 0);
-      }
+      const oldFee = calculateCarriedForwardAmount(
+        carryForwards,
+        (billsResult.data || []) as Array<{
+          id: string;
+          student_id: string;
+          status?: string | null;
+          total_amount: number | null;
+          paid_amount: number | null;
+          balance_amount: number | null;
+        }>,
+        paymentResult.data || [],
+        carryBillItemsResult.data || [],
+        carryAllocationsResult.data || [],
+      );
+      const carriedForwardAssigned = carryForwards.reduce((total, item) => {
+        if (["cancelled", "void"].includes(String(item.status || "").toLowerCase())) {
+          return total;
+        }
+        return total + Math.max(Number(item.amount || 0), 0);
+      }, 0);
 
       // The bill total already contains the carried-forward lines, so
       // "Overall" is this year's own fee and "Old Fee" is shown separately.
-      const overall = Math.max(feeTotals.assigned - oldFee, 0);
+      // Show the original assigned amount before concessions. Concessions are
+      // displayed separately, but are already reflected in each bill total.
+      const overall = Math.max(
+        feeTotals.assigned - carriedForwardAssigned + concession,
+        0,
+      );
       setFeeSummary({
         overall,
         oldFee,
@@ -1184,6 +1273,11 @@ export default function StudentDetailsPage() {
   ) {
     event.preventDefault();
 
+    if (!canEditStudent) {
+      setError("Only a school admin or Principal can edit student details.");
+      return;
+    }
+
     if (!student) {
       return;
     }
@@ -1502,7 +1596,7 @@ export default function StudentDetailsPage() {
             </p>
           </div>
 
-          {!editing && (
+          {!editing && canEditStudent && (
             <div className="flex gap-2">
 
               <button
@@ -1515,15 +1609,15 @@ export default function StudentDetailsPage() {
                 Edit Student
               </button>
 
-              <button
-                type="button"
-                onClick={
-                  handleDelete
-                }
-                className="rounded-xl border border-red-200 bg-white px-5 py-3 text-sm font-semibold text-red-600 hover:bg-red-50"
-              >
-                Delete
-              </button>
+              {isPrincipal && (
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  className="rounded-xl border border-red-200 bg-white px-5 py-3 text-sm font-semibold text-red-600 hover:bg-red-50"
+                >
+                  Delete
+                </button>
+              )}
 
             </div>
           )}
@@ -1549,6 +1643,9 @@ export default function StudentDetailsPage() {
               <h2 className="text-lg font-bold text-slate-900">
                 Edit Student
               </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Correct the academic year, class, or section if the student was assigned incorrectly. Existing fee bills stay in their recorded academic years.
+              </p>
 
               <div className="mt-5 grid gap-5 md:grid-cols-2">
 
@@ -2296,7 +2393,7 @@ export default function StudentDetailsPage() {
               </h2>
 
               <p className="mt-2 text-sm text-slate-500">
-                Manage this student's fees and payments.
+                Manage this student&apos;s fees and payments.
               </p>
 
               <div className="mt-5 flex flex-wrap gap-3">
