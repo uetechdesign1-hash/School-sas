@@ -83,6 +83,34 @@ export function sumStudentPaymentsForYear(
   );
 }
 
+export function summarizeAcademicYearFeeTotals({
+  assigned,
+  expectedFeesWithoutBills,
+  concession,
+  collected,
+  pending,
+  oldFee,
+  unappliedOldFee,
+}: {
+  assigned: number;
+  expectedFeesWithoutBills: number;
+  concession: number;
+  collected: number;
+  pending: number;
+  oldFee: number;
+  unappliedOldFee: number;
+}) {
+  return {
+    overall: round2(
+      Math.max(assigned + expectedFeesWithoutBills + concession, 0),
+    ),
+    collected: round2(collected),
+    pending: round2(Math.max(pending + unappliedOldFee, 0)),
+    oldFee: round2(Math.max(oldFee, 0)),
+    concession: round2(Math.max(concession, 0)),
+  };
+}
+
 export function calculateCarriedForwardAmount(
   carryForwards: CarryForward[],
   bills: FeeBill[],

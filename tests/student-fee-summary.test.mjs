@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   calculateCarriedForwardAmount,
   isCarryForwardFromEarlierAcademicYear,
+  summarizeAcademicYearFeeTotals,
   summarizeStudentFees,
   sumStudentPaymentsForYear,
 } from "../src/lib/fees/student-fee-summary.ts";
@@ -236,4 +237,40 @@ test("counts carry-forward only when its source year is verified as earlier", ()
     isCarryForwardFromEarlierAcademicYear("unknown", "current", years),
     false,
   );
+});
+
+test("keeps old fees pending before assignment and includes them once assigned", () => {
+  const beforeAssignment = summarizeAcademicYearFeeTotals({
+    assigned: 0,
+    expectedFeesWithoutBills: 0,
+    concession: 0,
+    collected: 0,
+    pending: 0,
+    oldFee: 1000,
+    unappliedOldFee: 1000,
+  });
+  assert.deepEqual(beforeAssignment, {
+    overall: 0,
+    collected: 0,
+    pending: 1000,
+    oldFee: 1000,
+    concession: 0,
+  });
+
+  const afterAssignment = summarizeAcademicYearFeeTotals({
+    assigned: 13000,
+    expectedFeesWithoutBills: 0,
+    concession: 0,
+    collected: 0,
+    pending: 13000,
+    oldFee: 1000,
+    unappliedOldFee: 0,
+  });
+  assert.deepEqual(afterAssignment, {
+    overall: 13000,
+    collected: 0,
+    pending: 13000,
+    oldFee: 1000,
+    concession: 0,
+  });
 });

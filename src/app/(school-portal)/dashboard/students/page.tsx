@@ -23,6 +23,7 @@ import { pagedRead } from "@/lib/supabase/paged-read";
 import {
   calculateCarriedForwardAmount,
   isCarryForwardFromEarlierAcademicYear,
+  summarizeAcademicYearFeeTotals,
   summarizeStudentFees,
   sumStudentPaymentsForYear,
 } from "@/lib/fees/student-fee-summary";
@@ -792,32 +793,34 @@ export default function StudentsPage() {
       yearCarryForwardItems,
       yearPaymentAllocations,
     );
-    const carriedForwardAssigned = carryForwardsForYear
-      .filter(
+    const unappliedOldFee = calculateCarriedForwardAmount(
+      carryForwardsForYear.filter(
         (item) =>
           studentIds.has(item.student_id) &&
-          !["cancelled", "void"].includes(String(item.status || "").toLowerCase()),
-      )
-      .reduce(
-        (total, item) => total + Math.max(Number(item.amount || 0), 0),
-        0,
-      );
-
-    // Bill totals already include the carried-forward lines.
-    return {
-      overall: Math.max(
-        summary.assigned -
-          carriedForwardAssigned +
-          concession +
-          expectedFeesWithoutBills,
-        0,
+          String(item.status || "").toLowerCase() === "pending" &&
+          !item.target_bill_id,
       ),
-      oldFee,
-      collected: selectedYear
-        ? sumStudentPaymentsForYear(yearPayments, studentIds, selectedYear)
-        : summary.collected,
-      pending: summary.pending,
+      yearBills,
+      yearPayments,
+      yearCarryForwardItems,
+      yearPaymentAllocations,
+    );
+
+    const collected = selectedYear
+      ? sumStudentPaymentsForYear(yearPayments, studentIds, selectedYear)
+      : summary.collected;
+    const totals = summarizeAcademicYearFeeTotals({
+      assigned: summary.assigned,
+      expectedFeesWithoutBills,
       concession,
+      collected,
+      pending: summary.pending,
+      oldFee,
+      unappliedOldFee,
+    });
+
+    return {
+      ...totals,
       outstandingByBillId: summary.outstandingByBillId,
     };
   }, [
@@ -1039,6 +1042,7 @@ export default function StudentsPage() {
 
       closePromotion();
       clearSelection();
+      setFeeYearId(promotionForm.targetAcademicYearId);
       await loadStudents();
     } catch (promotionErrorResult) {
       console.error("PROMOTION ERROR:", promotionErrorResult);
