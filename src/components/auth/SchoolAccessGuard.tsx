@@ -3,26 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-
-const PUBLIC_PREFIXES = [
-  "/",
-  "/login",
-  "/forgot-password",
-  "/subscription-expired",
-  "/super-admin",
-];
-
-function isPublicPath(pathname: string) {
-  if (pathname === "/") {
-    return true;
-  }
-
-  return PUBLIC_PREFIXES.some(
-    (prefix) =>
-      prefix !== "/" &&
-      (pathname === prefix || pathname.startsWith(`${prefix}/`)),
-  );
-}
+import { isPublicPath } from "@/lib/auth/public-path";
 
 export default function SchoolAccessGuard({
   children,

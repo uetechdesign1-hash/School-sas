@@ -9,6 +9,7 @@ import {
   FileText,
   Link2,
   Search,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -295,6 +296,36 @@ export default function AdmissionDashboard() {
     }
   }
 
+  async function deleteApplication(application: AdmissionApplication) {
+    const confirmedStudentMessage = application.student_id
+      ? "\n\nThe confirmed student record will not be deleted."
+      : "";
+    if (!window.confirm(
+      `Permanently delete application ${application.application_number} for ${fullName(application)}? This cannot be undone.${confirmedStudentMessage}`,
+    )) return;
+
+    try {
+      setSaving(true);
+      setError("");
+      setNotice("");
+      const { error: deleteError } = await createClient().rpc("delete_admission_application", {
+        p_application_id: application.id,
+      });
+      if (deleteError) throw deleteError;
+      setApplications((current) => current.filter((item) => item.id !== application.id));
+      setNotice(
+        application.student_id
+          ? `Application ${application.application_number} deleted. The student record remains.`
+          : `Application ${application.application_number} deleted.`,
+      );
+    } catch (deleteError) {
+      console.error("DELETE ADMISSION APPLICATION ERROR:", deleteError);
+      setError(deleteError instanceof Error ? deleteError.message : "Unable to delete this application.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function downloadApplication(application: AdmissionApplication) {
     if (!school) return;
     try {
@@ -394,6 +425,7 @@ export default function AdmissionDashboard() {
                   </div>
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button type="button" onClick={() => void downloadApplication(application)} className={`${buttonClass} border border-slate-300 bg-white text-slate-700`}><Download className="mr-2 inline" size={16} />Print application</button>
+                    <button type="button" disabled={saving} onClick={() => void deleteApplication(application)} className={`${buttonClass} border border-red-200 bg-white text-red-700 hover:bg-red-50`}><Trash2 className="mr-2 inline" size={16} />Delete application</button>
                     {application.status === "pending" && (
                       <>
                         <select aria-label={`Confirmed class for ${application.application_number}`} value={placement.classId} onChange={(event) => changePlacement(application.id, "classId", event.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"><option value="">Select class</option>{classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
