@@ -121,22 +121,13 @@ BEGIN
     FROM public.fee_bill_items fbi
     WHERE fbi.school_id = p_school_id
       AND fbi.bill_id = v_bill_id
-      AND (
-        fbi.fee_structure_item_id = v_item.id
-        OR (
-          fbi.fee_structure_id = v_structure.id
-          AND fbi.fee_category_id = v_item.fee_category_id
-        )
-      )
-    ORDER BY (fbi.fee_structure_item_id = v_item.id) DESC NULLS LAST, fbi.created_at
+      AND fbi.fee_structure_id = v_structure.id
+      AND fbi.fee_category_id = v_item.fee_category_id
+    ORDER BY fbi.created_at
     LIMIT 1
     FOR UPDATE;
 
     IF v_item_id IS NOT NULL THEN
-      UPDATE public.fee_bill_items
-      SET fee_structure_item_id = v_item.id
-      WHERE id = v_item_id
-        AND fee_structure_item_id IS NULL;
       v_item_id := NULL;
       CONTINUE;
     END IF;
@@ -150,12 +141,12 @@ BEGIN
     v_amount := round(v_item.amount * v_multiplier, 2);
 
     INSERT INTO public.fee_bill_items (
-      school_id, bill_id, fee_structure_id, fee_structure_item_id,
-      fee_category_id, description, fee_type, amount, discount, net_amount
+      school_id, bill_id, fee_structure_id, fee_category_id,
+      description, fee_type, amount, discount, net_amount
     )
     VALUES (
-      p_school_id, v_bill_id, v_structure.id, v_item.id,
-      v_item.fee_category_id, v_item.category_name, v_item.frequency,
+      p_school_id, v_bill_id, v_structure.id, v_item.fee_category_id,
+      v_item.category_name, v_item.frequency,
       v_amount, 0, v_amount
     );
     v_added_count := v_added_count + 1;

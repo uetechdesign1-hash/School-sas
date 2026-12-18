@@ -27,3 +27,13 @@ test("admission confirmation casts the submitted gender to the student enum", ()
   );
   assert.match(migration, /v_application\.gender::public\.gender_type/);
 });
+
+test("admission fee assignment does not depend on the optional structure item column", () => {
+  const migration = readFileSync(
+    new URL("../supabase/migrations/20261218140000_avoid_optional_fee_structure_item_column.sql", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(migration, /fee_structure_item_id/);
+  assert.match(migration, /fee_structure_id = v_structure\.id/);
+  assert.match(migration, /fee_category_id = v_item\.fee_category_id/);
+});
