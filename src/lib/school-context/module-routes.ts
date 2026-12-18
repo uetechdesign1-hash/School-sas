@@ -10,6 +10,7 @@ export function moduleForRoute(pathname: string): ModuleCode | null {
     isWithin(pathname, "/dashboard/expenses") ||
     isWithin(pathname, "/dashboard/daily-report") ||
     isWithin(pathname, "/dashboard/payments") ||
+    isWithin(pathname, "/dashboard/admission-form") ||
     isWithin(pathname, "/dashboard/students/fee-structure") ||
     /^\/dashboard\/students\/[^/]+\/(?:fees|payment|admission-payment)(?:\/|$)/.test(pathname) ||
     isWithin(pathname, "/accounting/collect-fee") ||

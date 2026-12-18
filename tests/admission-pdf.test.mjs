@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
 import { createAdmissionPdf } from "../src/lib/students/admission-pdf.ts";
+
+const admissionPdfUrl = new URL("../src/app/admission-form/admission-pdf.ts", import.meta.url).href;
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (
+      context.parentURL === admissionPdfUrl &&
+      specifier === "../../lib/students/admission-pdf"
+    ) {
+      return {
+        url: new URL("../src/lib/students/admission-pdf.ts", import.meta.url).href,
+        shortCircuit: true,
+      };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { createApplicationPdf } = await import(admissionPdfUrl);
 
 test("admission form uses A4 and includes student, family and payment details", () => {
   const pdf = createAdmissionPdf({
@@ -39,4 +58,47 @@ test("the school logo is embedded in the admission form", () => {
     sections: [],
   });
   assert.ok(pdf.output().includes("/Subtype /Image"));
+});
+
+test("admission application PDF includes its year, number, and both print copies", () => {
+  const pdf = createApplicationPdf({
+    id: "application-id",
+    school_id: "school-id",
+    academic_year_id: "year-id",
+    application_number: "2026-28/01",
+    status: "pending",
+    first_name: "Sample",
+    middle_name: null,
+    last_name: "Student",
+    date_of_birth: null,
+    gender: null,
+    class_id: "class-id",
+    father_name: "Sample Parent",
+    mother_name: null,
+    parent_phone: "5551234567",
+    emergency_contact: null,
+    address: null,
+    city: null,
+    state: null,
+    postal_code: null,
+    previous_school: null,
+    nationality: null,
+    medical_information: null,
+    notes: null,
+    decision_note: null,
+    student_id: null,
+    created_at: "2026-12-18T00:00:00.000Z",
+  }, {
+    name: "Example School",
+    logo_url: null,
+    address: "School Road",
+    city: null,
+    state: null,
+    postal_code: null,
+  }, "2026-28", "Class 1", null);
+
+  const contents = pdf.output();
+  for (const text of ["2026-28/01", "2026-28", "PARENT COPY", "SCHOOL COPY", "Sample Student"]) {
+    assert.ok(contents.includes(text));
+  }
 });

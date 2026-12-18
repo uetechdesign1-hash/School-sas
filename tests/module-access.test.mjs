@@ -61,6 +61,7 @@ test("the page guard does not render blocked, unassigned, or loading module chil
 
 test("schools with no entitlements cannot open module pages", () => {
   for (const path of [
+    "/dashboard/admission-form",
     "/dashboard/fees/structure",
     "/dashboard/students/123/fees/create",
     "/dashboard/students/123/admission-payment",
@@ -86,6 +87,8 @@ test("fees-only schools cannot open payroll pages; payroll can use the shared le
   assert.equal(isModuleRouteAllowed("/dashboard/payroll", ["fees"]), false);
   assert.equal(isModuleRouteAllowed("/dashboard/staff/my-payslips", ["fees"]), false);
   assert.equal(isModuleRouteAllowed("/dashboard/fees", ["fees"]), true);
+  assert.equal(isModuleRouteAllowed("/dashboard/admission-form", ["fees"]), true);
+  assert.equal(isModuleRouteAllowed("/dashboard/admission-form", ["payroll"]), false);
   assert.equal(isModuleRouteAllowed("/accounting/ledger", ["payroll"]), true);
   assert.equal(isModuleRouteAllowed("/accounting/payment", ["payroll"]), true);
   assert.equal(isModuleRouteAllowed("/dashboard/payroll", ["payroll"]), true);

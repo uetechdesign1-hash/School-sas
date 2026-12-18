@@ -113,6 +113,7 @@ export function requiredModulesForPath(
   }
 
   if (
+    isUnder(pathname, "/dashboard/admission-form") ||
     isUnder(pathname, "/dashboard/students") ||
     isUnder(pathname, "/dashboard/classes") ||
     isUnder(pathname, "/dashboard/academic-years")

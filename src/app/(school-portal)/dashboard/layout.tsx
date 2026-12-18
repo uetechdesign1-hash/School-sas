@@ -58,6 +58,11 @@ const PRINCIPAL_MENU: MenuItem[] = [
     icon: <GraduationCap size={18} />,
   },
   {
+    name: "Admission Forms",
+    href: "/dashboard/admission-form",
+    icon: <FileText size={18} />,
+  },
+  {
     name: "Fees",
     href: "/dashboard/fees/structure",
     icon: <IndianRupee size={18} />,
@@ -173,6 +178,11 @@ const SCHOOL_ADMIN_MENU: MenuItem[] = [
     icon: <GraduationCap size={18} />,
   },
   {
+    name: "Admission Forms",
+    href: "/dashboard/admission-form",
+    icon: <FileText size={18} />,
+  },
+  {
     name: "Collect Fee",
     href: "/accounting/collect-fee",
     icon: <IndianRupee size={18} />,
@@ -239,6 +249,7 @@ function isSchoolAdminRouteAllowed(pathname: string) {
   return (
     pathname === "/dashboard" ||
     pathname === "/dashboard/students" ||
+    pathname === "/dashboard/admission-form" ||
     pathname === "/accounting/collect-fee" ||
     pathname === "/accounting/receipt" ||
     pathname === "/accounting/payment" ||

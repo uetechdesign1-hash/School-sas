@@ -58,6 +58,7 @@ const plan2Pages = [
 ];
 
 const sharedStudentPages = [
+  "/dashboard/admission-form",
   "/dashboard/students",
   "/dashboard/students/new",
   "/dashboard/students/import",
