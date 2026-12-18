@@ -11,8 +11,6 @@ AS $function$
 DECLARE
   v_application public.admission_applications%ROWTYPE;
   v_student_id uuid;
-  v_student_class_id uuid;
-  v_fee_result jsonb;
 BEGIN
   SELECT *
   INTO v_application
@@ -37,30 +35,10 @@ BEGIN
   END IF;
 
   IF v_application.status = 'confirmed' AND v_application.student_id IS NOT NULL THEN
-    SELECT s.class_id
-    INTO v_student_class_id
-    FROM public.students s
-    WHERE s.id = v_application.student_id
-      AND s.school_id = v_application.school_id
-      AND s.academic_year_id = v_application.academic_year_id;
-
-    IF v_student_class_id IS NOT NULL THEN
-      v_fee_result := public.assign_admission_mandatory_fees(
-        v_application.school_id,
-        v_application.student_id,
-        v_application.academic_year_id,
-        v_student_class_id
-      );
-    ELSE
-      v_fee_result := jsonb_build_object('bill_id', NULL, 'added_count', 0);
-    END IF;
-
     RETURN jsonb_build_object(
       'application_id', v_application.id,
       'student_id', v_application.student_id,
       'application_number', v_application.application_number,
-      'fee_bill_id', v_fee_result->'bill_id',
-      'fees_assigned', COALESCE((v_fee_result->>'added_count')::integer, 0),
       'already_confirmed', true
     );
   END IF;
@@ -124,13 +102,6 @@ BEGIN
     p_class_id, p_section_id, 'active', auth.uid(), auth.uid()
   );
 
-  v_fee_result := public.assign_admission_mandatory_fees(
-    v_application.school_id,
-    v_student_id,
-    v_application.academic_year_id,
-    p_class_id
-  );
-
   UPDATE public.admission_applications
   SET status = 'confirmed',
       student_id = v_student_id,
@@ -141,8 +112,6 @@ BEGIN
     'application_id', v_application.id,
     'student_id', v_student_id,
     'application_number', v_application.application_number,
-    'fee_bill_id', v_fee_result->'bill_id',
-    'fees_assigned', COALESCE((v_fee_result->>'added_count')::integer, 0),
     'already_confirmed', false
   );
 END;

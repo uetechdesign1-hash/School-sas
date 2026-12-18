@@ -449,9 +449,9 @@ export default function AdmissionDashboard() {
                     )}
                     {application.student_id && <a href={`/dashboard/students/${application.student_id}`} className={`${buttonClass} border border-slate-300 bg-white text-slate-700`}><FileText className="mr-2 inline" size={16} />View student</a>}
                     {application.status === "confirmed" && application.student_id && (
-                      <button type="button" disabled={saving} onClick={() => void confirmApplication(application)} className={`${buttonClass} bg-blue-700 text-white hover:bg-blue-800`}>
-                        <CheckCircle2 className="mr-2 inline" size={16} />Open student &amp; verify fees
-                      </button>
+                      <a href={`/dashboard/students/${application.student_id}`} className={`${buttonClass} bg-blue-700 text-white hover:bg-blue-800`}>
+                        <CheckCircle2 className="mr-2 inline" size={16} />Open student profile
+                      </a>
                     )}
                   </div>
                   {application.decision_note && <p className="mt-3 text-sm text-slate-600">Decision note: {application.decision_note}</p>}

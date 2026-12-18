@@ -37,3 +37,14 @@ test("admission fee assignment does not depend on the optional structure item co
   assert.match(migration, /fee_structure_id = v_structure\.id/);
   assert.match(migration, /fee_category_id = v_item\.fee_category_id/);
 });
+
+test("admission confirmation creates enrollment without requiring fee assignment", () => {
+  const migration = readFileSync(
+    new URL("../supabase/migrations/20261218150000_confirm_admission_without_fee_assignment.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(migration, /INSERT INTO public\.students/);
+  assert.match(migration, /INSERT INTO public\.academic_enrollments/);
+  assert.doesNotMatch(migration, /assign_admission_mandatory_fees/);
+  assert.match(migration, /v_application\.gender::public\.gender_type/);
+});
