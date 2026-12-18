@@ -269,7 +269,7 @@ BEGIN
     v_application.school_id, v_application.academic_year_id,
     v_application.application_number, v_application.first_name,
     v_application.middle_name, v_application.last_name,
-    v_application.date_of_birth, v_application.gender, p_class_id,
+    v_application.date_of_birth, v_application.gender::public.gender_type, p_class_id,
     p_section_id, current_date, 'active', v_application.address,
     v_application.city, v_application.state, v_application.postal_code,
     v_application.notes, v_application.father_name, v_application.mother_name,
