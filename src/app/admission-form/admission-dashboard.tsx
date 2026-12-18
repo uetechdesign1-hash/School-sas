@@ -20,7 +20,7 @@ import type {
   AdmissionApplication,
   AdmissionFormClass,
 } from "./types";
-import { fullName } from "./types";
+import { admissionErrorMessage, fullName } from "./types";
 
 type AcademicYear = {
   id: string;
@@ -282,7 +282,7 @@ export default function AdmissionDashboard() {
       router.push(`/dashboard/students/${studentId}`);
     } catch (confirmError) {
       console.error("CONFIRM ADMISSION APPLICATION ERROR:", confirmError);
-      setError(confirmError instanceof Error ? confirmError.message : "Unable to confirm this application.");
+      setError(admissionErrorMessage(confirmError, "Unable to confirm this application."));
     } finally {
       setSaving(false);
     }

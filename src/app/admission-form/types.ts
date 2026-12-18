@@ -54,3 +54,23 @@ export function fullName(application: Pick<
     .filter(Boolean)
     .join(" ");
 }
+
+export function admissionErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error) return error.message;
+  if (!error || typeof error !== "object") return fallback;
+
+  const detail = error as {
+    message?: unknown;
+    details?: unknown;
+    hint?: unknown;
+    code?: unknown;
+  };
+  const parts = [
+    detail.message,
+    detail.details,
+    detail.hint,
+    detail.code ? `Code: ${String(detail.code)}` : null,
+  ].filter((part): part is string => typeof part === "string" && part.length > 0);
+
+  return parts.length > 0 ? parts.join(" — ") : fallback;
+}
