@@ -250,7 +250,7 @@ export default function AdmissionDashboard() {
 
   async function confirmApplication(application: AdmissionApplication) {
     const placement = placements[application.id];
-    if (!placement?.classId || !placement.sectionId) {
+    if (application.status === "pending" && (!placement?.classId || !placement.sectionId)) {
       setError("Select the confirmed class and section first.");
       return;
     }
@@ -260,13 +260,26 @@ export default function AdmissionDashboard() {
       setNotice("");
       const { data, error: confirmError } = await createClient().rpc("confirm_admission_application", {
         p_application_id: application.id,
-        p_class_id: placement.classId,
-        p_section_id: placement.sectionId,
+        p_class_id: application.status === "pending" ? placement.classId : application.class_id,
+        p_section_id: application.status === "pending" ? placement.sectionId : null,
       });
       if (confirmError) throw confirmError;
-      if (!data?.student_id) throw new Error("Admission was not confirmed.");
-      setNotice(`${application.application_number} confirmed. Student record created for the selected academic year.`);
-      await loadData();
+      let studentId = typeof data?.student_id === "string" ? data.student_id : "";
+      if (!studentId) {
+        const { data: savedApplication, error: lookupError } = await createClient()
+          .from("admission_applications")
+          .select("student_id")
+          .eq("id", application.id)
+          .eq("school_id", schoolId)
+          .eq("status", "confirmed")
+          .maybeSingle();
+        if (lookupError) throw lookupError;
+        studentId = savedApplication?.student_id || "";
+      }
+      if (!studentId) {
+        throw new Error("The confirmation request completed, but the student record could not be found. Refresh applications before retrying.");
+      }
+      router.push(`/dashboard/students/${studentId}`);
     } catch (confirmError) {
       console.error("CONFIRM ADMISSION APPLICATION ERROR:", confirmError);
       setError(confirmError instanceof Error ? confirmError.message : "Unable to confirm this application.");
@@ -435,6 +448,11 @@ export default function AdmissionDashboard() {
                       </>
                     )}
                     {application.student_id && <a href={`/dashboard/students/${application.student_id}`} className={`${buttonClass} border border-slate-300 bg-white text-slate-700`}><FileText className="mr-2 inline" size={16} />View student</a>}
+                    {application.status === "confirmed" && application.student_id && (
+                      <button type="button" disabled={saving} onClick={() => void confirmApplication(application)} className={`${buttonClass} bg-blue-700 text-white hover:bg-blue-800`}>
+                        <CheckCircle2 className="mr-2 inline" size={16} />Open student &amp; verify fees
+                      </button>
+                    )}
                   </div>
                   {application.decision_note && <p className="mt-3 text-sm text-slate-600">Decision note: {application.decision_note}</p>}
                 </article>

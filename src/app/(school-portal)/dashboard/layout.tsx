@@ -249,6 +249,7 @@ function isSchoolAdminRouteAllowed(pathname: string) {
   return (
     pathname === "/dashboard" ||
     pathname === "/dashboard/students" ||
+    /^\/dashboard\/students\/[0-9a-f-]+$/i.test(pathname) ||
     pathname === "/dashboard/admission-form" ||
     pathname === "/accounting/collect-fee" ||
     pathname === "/accounting/receipt" ||
