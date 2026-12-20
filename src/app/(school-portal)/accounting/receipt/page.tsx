@@ -323,6 +323,7 @@ function isCashOrBankAccount(account: Account) {
 function isOtherIncomeCategoryAccount(account: Account) {
   return (
     account.is_active &&
+    !account.is_system &&
     isIncomeAccount(account) &&
     !isStudentFeeIncome({ code: account.code, name: account.name })
   );
