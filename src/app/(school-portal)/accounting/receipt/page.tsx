@@ -329,6 +329,48 @@ function isOtherIncomeCategoryAccount(account: Account) {
   );
 }
 
+function getHistoryCategories(row: ReceiptHistoryRow, accounts: Account[]) {
+  if (row.receipt_type !== "other_income") {
+    return row.fee_categories || [];
+  }
+
+  const accountName = String(row.credit_account || "").trim().toLowerCase();
+  const incomeAccount = accounts.find(
+    (account) =>
+      isOtherIncomeCategoryAccount(account) &&
+      account.name.trim().toLowerCase() === accountName,
+  );
+
+  return incomeAccount ? [incomeAccount.name] : [];
+}
+
+function getDisplayedHistoryCategories(
+  row: ReceiptHistoryRow,
+  categoryFilter: string,
+  accounts: Account[],
+) {
+  const categories = getHistoryCategories(row, accounts);
+  return categoryFilter === "all"
+    ? categories
+    : categories.filter((category) => category === categoryFilter);
+}
+
+function getDisplayedHistoryAmount(
+  row: ReceiptHistoryRow,
+  categoryFilter: string,
+  accounts: Account[],
+) {
+  if (categoryFilter === "all") return Number(row.amount || 0);
+  if (row.receipt_type === "other_income") {
+    return getHistoryCategories(row, accounts).includes(categoryFilter)
+      ? Number(row.amount || 0)
+      : 0;
+  }
+  return (row.fee_category_amounts || [])
+    .filter((item) => item.description === categoryFilter)
+    .reduce((sum, item) => sum + Number(item.amount || 0), 0);
+}
+
 
 type ReceiptPageProps = {
   mode?: "collect" | "history";
@@ -1429,15 +1471,17 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
   }
 
   const historyCategories = useMemo(() => {
-    const values = history.flatMap((row) => row.fee_categories || []);
+    const values = history
+      .filter((row) => historyTypeFilter === "all" || row.receipt_type === historyTypeFilter)
+      .flatMap((row) => getHistoryCategories(row, accounts));
     return Array.from(new Set(values)).sort((a, b) => a.localeCompare(b));
-  }, [history]);
+  }, [accounts, history, historyTypeFilter]);
 
   const filteredHistory = useMemo(() => {
     return history
       .filter((row) => {
         const typeMatches = historyTypeFilter === "all" || row.receipt_type === historyTypeFilter;
-        const categoryMatches = historyCategoryFilter === "all" || (row.fee_categories || []).includes(historyCategoryFilter);
+        const categoryMatches = historyCategoryFilter === "all" || getHistoryCategories(row, accounts).includes(historyCategoryFilter);
         const classMatches = historyClassFilter === "all" || row.class_name === classes.find((item) => item.id === historyClassFilter)?.name;
         const sectionMatches = historySectionFilter === "all" || row.section_name === sections.find((item) => item.id === historySectionFilter)?.name;
         const academicYearMatches = !academicYear?.id || (
@@ -1449,29 +1493,24 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
         const toMatches = !historyToDate || row.transaction_date <= historyToDate;
         return academicYearMatches && typeMatches && categoryMatches && classMatches && sectionMatches && fromMatches && toMatches;
       });
-  }, [history, academicYear, historyTypeFilter, historyCategoryFilter, historyClassFilter, historySectionFilter, classes, sections, historyFromDate, historyToDate]);
+  }, [history, accounts, academicYear, historyTypeFilter, historyCategoryFilter, historyClassFilter, historySectionFilter, classes, sections, historyFromDate, historyToDate]);
 
   const historySections = useMemo(() => sections.filter((item) => historyClassFilter === "all" || item.class_id === historyClassFilter), [sections, historyClassFilter]);
 
-  function getDisplayedHistoryCategories(row: ReceiptHistoryRow) {
-    const categories = row.fee_categories || [];
-    return historyCategoryFilter === "all" ? categories : categories.filter((category) => category === historyCategoryFilter);
-  }
-
-  function getDisplayedHistoryAmount(row: ReceiptHistoryRow) {
-    if (historyCategoryFilter === "all") return Number(row.amount || 0);
-    return (row.fee_category_amounts || [])
-      .filter((item) => item.description === historyCategoryFilter)
-      .reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  }
+  const historyCategoryColumnLabel =
+    historyTypeFilter === "other_income"
+      ? "Income Category"
+      : historyTypeFilter === "student_fee"
+        ? "Fee Categories Paid"
+        : "Categories";
 
   const filteredHistoryTotal = useMemo(
     () =>
       filteredHistory.reduce(
-        (sum, row) => sum + getDisplayedHistoryAmount(row),
+        (sum, row) => sum + getDisplayedHistoryAmount(row, historyCategoryFilter, accounts),
         0,
       ),
-    [filteredHistory, historyCategoryFilter],
+    [filteredHistory, historyCategoryFilter, accounts],
   );
 
   const historyDateRangeLabel = useMemo(() => {
@@ -1495,12 +1534,12 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
       "Bill No.": row.manual_bill_number || "",
       Student: row.student_name || "",
       Class: row.class_name || "",
-      "Fee Categories Paid": getDisplayedHistoryCategories(row).join(", "),
+      [historyCategoryColumnLabel]: getDisplayedHistoryCategories(row, historyCategoryFilter, accounts).join(", "),
       Debit: row.debit_account || "",
       Credit: row.credit_account || "",
       Cash: Number(row.cash_amount || 0),
       Bank: Number(row.bank_amount || 0),
-      Amount: getDisplayedHistoryAmount(row),
+      Amount: getDisplayedHistoryAmount(row, historyCategoryFilter, accounts),
     }));
 
     const totalCash = filteredHistory.reduce(
@@ -1512,7 +1551,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
       0,
     );
     const totalAmount = filteredHistory.reduce(
-      (sum, row) => sum + getDisplayedHistoryAmount(row),
+      (sum, row) => sum + getDisplayedHistoryAmount(row, historyCategoryFilter, accounts),
       0,
     );
 
@@ -1528,7 +1567,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
         "Bill No.": "Bill No.",
         Student: "Student",
         Class: "Class",
-        "Fee Categories Paid": "Fee Categories Paid",
+        [historyCategoryColumnLabel]: historyCategoryColumnLabel,
         Debit: "Debit",
         Credit: "Credit",
         Cash: "Cash",
@@ -1627,7 +1666,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
       pdf.splitTextToSize(text || "—", width) as string[];
 
     for (const row of filteredHistory) {
-      const categories = getDisplayedHistoryCategories(row).join(", ") || "—";
+      const categories = getDisplayedHistoryCategories(row, historyCategoryFilter, accounts).join(", ") || "—";
       const studentClass = [row.student_name, row.class_name].filter(Boolean).join(" • ") || "—";
       const cells = [
         row.transaction_date || "—",
@@ -1637,7 +1676,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
         categories,
         row.debit_account || "—",
         row.credit_account || "—",
-        money(getDisplayedHistoryAmount(row)),
+        money(getDisplayedHistoryAmount(row, historyCategoryFilter, accounts)),
       ].map((value, index) => wrap(String(value), columns[index].width));
 
       const rowHeight = Math.max(...cells.map((cell) => cell.length), 1) * 3.4;
@@ -4410,7 +4449,10 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center">
                     <select
                       value={historyTypeFilter}
-                      onChange={(event) => setHistoryTypeFilter(event.target.value as ReceiptType | "all")}
+                      onChange={(event) => {
+                        setHistoryTypeFilter(event.target.value as ReceiptType | "all");
+                        setHistoryCategoryFilter("all");
+                      }}
                       className="min-w-0 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm outline-none focus:border-blue-500 lg:w-auto lg:px-3"
                     >
                       <option value="all">All receipt types</option>
@@ -4423,7 +4465,13 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
                       onChange={(event) => setHistoryCategoryFilter(event.target.value)}
                       className="min-w-0 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm outline-none focus:border-blue-500 lg:w-auto lg:px-3"
                     >
-                      <option value="all">All fee categories</option>
+                      <option value="all">
+                        {historyTypeFilter === "other_income"
+                          ? "All income categories"
+                          : historyTypeFilter === "student_fee"
+                            ? "All fee categories"
+                            : "All categories"}
+                      </option>
                       {historyCategories.map((category) => (
                         <option key={category} value={category}>{category}</option>
                       ))}
@@ -4517,7 +4565,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
                           </th>
 
                           <th className="px-5 py-3 text-left text-xs text-slate-500">
-                            Fee Categories Paid
+                            {historyCategoryColumnLabel}
                           </th>
 
                           <th className="px-5 py-3 text-left text-xs text-slate-500">
@@ -4559,7 +4607,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
                             </td>
 
                             <td className="max-w-[240px] px-5 py-4 text-xs font-semibold text-blue-700">
-                              {getDisplayedHistoryCategories(row).join(", ") || "—"}
+                              {getDisplayedHistoryCategories(row, historyCategoryFilter, accounts).join(", ") || "—"}
                             </td>
 
                             <td className="px-5 py-4 text-sm text-emerald-700">
@@ -4575,7 +4623,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
                             </td>
 
                             <td className="px-5 py-4 text-right font-semibold text-emerald-600">
-                              {money(getDisplayedHistoryAmount(row))}
+                              {money(getDisplayedHistoryAmount(row, historyCategoryFilter, accounts))}
                             </td>
 
                             <td className="px-5 py-4">
