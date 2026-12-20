@@ -39,6 +39,7 @@ import {
   ensureSchoolAccountingSetup,
   postReceiptJournal,
 } from "@/lib/accounting/canonical-accounting";
+import { isStudentFeeIncome } from "@/lib/accounting/income-postings";
 import { listInventoryItems, type InventoryItemRecord } from "@/lib/inventory/inventory-items";
 import { getStockSummary } from "@/lib/inventory/valuation";
 import { saveStudentBookSale } from "@/lib/inventory/book-sales";
@@ -319,9 +320,12 @@ function isCashOrBankAccount(account: Account) {
   return account.is_active && (type === "cash" || type === "bank");
 }
 
-function isIncomeOrReceivableAccount(account: Account) {
-  const type = accountType(account);
-  return account.is_active && (type === "income" || type === "receivable");
+function isOtherIncomeCategoryAccount(account: Account) {
+  return (
+    account.is_active &&
+    isIncomeAccount(account) &&
+    !isStudentFeeIncome({ code: account.code, name: account.name })
+  );
 }
 
 
@@ -505,7 +509,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
   const splitCollectionTotal = cashSplit + bankSplit;
 
   const incomeAccounts = useMemo(
-    () => accounts.filter(isIncomeOrReceivableAccount),
+    () => accounts.filter(isOtherIncomeCategoryAccount),
     [accounts]
   );
 
@@ -524,6 +528,18 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
       ) || null,
     [accounts, incomeAccountId]
   );
+
+  const incomeAccountOptions = useMemo(() => {
+    if (
+      !editingId ||
+      !selectedIncomeAccount ||
+      incomeAccounts.some((account) => account.id === selectedIncomeAccount.id)
+    ) {
+      return incomeAccounts;
+    }
+
+    return [...incomeAccounts, selectedIncomeAccount];
+  }, [editingId, incomeAccounts, selectedIncomeAccount]);
 
   const numericAmount = Number(amount || 0);
   const receiptPaymentTotal = useMemo(
@@ -1801,6 +1817,11 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
     setReceiptType(type);
     setError("");
     setSuccess("");
+    if (type === "other_income") {
+      setIncomeAccountId(incomeAccounts[0]?.id || "");
+    } else {
+      setIncomeAccountId(findStudentFeeIncomeAccount(accounts)?.id || "");
+    }
 
     setSelectedClassId("");
     setSelectedSectionId("");
@@ -2458,7 +2479,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
     }
 
     if (!incomeAccountId) {
-      setError("Select the Income Account.");
+      setError("Select the Income Category.");
       return false;
     }
 
@@ -4197,7 +4218,7 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
                           />
                         </Field>
 
-                        <Field label="Income Account">
+                        <Field label="Income Category">
                           <select
                             value={incomeAccountId}
                             onChange={(e) =>
@@ -4208,10 +4229,10 @@ export default function ReceiptPage({ mode = "history" }: ReceiptPageProps) {
                             className="input"
                           >
                             <option value="">
-                              Select Income Account
+                              Select Income Category
                             </option>
 
-                            {incomeAccounts.map(
+                            {incomeAccountOptions.map(
                               (account) => (
                                 <option
                                   key={account.id}
