@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildIncomePostings } from "../src/lib/accounting/income-postings.ts";
+import {
+  buildIncomePostings,
+  isStudentFeeIncome,
+} from "../src/lib/accounting/income-postings.ts";
+
+test("classifies fee income by account code before its display name", () => {
+  assert.equal(
+    isStudentFeeIncome({ code: "STUDENT_FEES", name: "Tuition Revenue" }),
+    true,
+  );
+  assert.equal(
+    isStudentFeeIncome({ code: "OTHER_INCOME", name: "Late Fee Income" }),
+    false,
+  );
+  assert.equal(
+    isStudentFeeIncome({ code: null, name: "Student Fee Collection" }),
+    true,
+  );
+});
 
 test("nets journal income and adds only legacy income not already journaled", () => {
   const postings = buildIncomePostings(

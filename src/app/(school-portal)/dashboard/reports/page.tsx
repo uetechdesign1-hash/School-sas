@@ -49,7 +49,10 @@ import {
 
 import { createClient } from "@/lib/supabase/client";
 import { getCurrentSchoolId } from "@/lib/supabase/current-school";
-import { buildIncomePostings } from "@/lib/accounting/income-postings";
+import {
+  buildIncomePostings,
+  isStudentFeeIncome,
+} from "@/lib/accounting/income-postings";
 
 /* ------------------------------------------------------------------ types */
 
@@ -63,6 +66,7 @@ type AcademicYear = {
 
 type Account = {
   id: string;
+  code: string | null;
   name: string;
   account_type: string;
 };
@@ -122,6 +126,7 @@ type VendorRow = { id: string; name: string };
 type Posting = {
   date: string;
   kind: "income" | "expense";
+  accountCode?: string | null;
   accountName: string;
   entryId: string;
   amount: number;
@@ -129,6 +134,7 @@ type Posting = {
 
 type Slice = {
   name: string;
+  isFeeCollection?: boolean;
   amount: number;
   percentage: number;
   color: string;
@@ -280,18 +286,6 @@ function clamp(value: number, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value));
 }
 
-/* Fee collection vs other income: fee money comes only through the Student
- * Fees income head(s); everything else (donations, rent, interest, sale of
- * books/uniforms) is Other income. Expenditure is every expense head. */
-function isFeeCollectionHead(name: string) {
-  const lower = (name || "").toLowerCase();
-  return (
-    lower.includes("student fee") ||
-    lower === "fees" ||
-    lower.includes("fee")
-  );
-}
-
 function toISO(date: Date) {
   return [
     date.getFullYear(),
@@ -432,7 +426,10 @@ function summarize(
     ]),
   );
 
-  const incomeHeads = new Map<string, number>();
+  const incomeHeads = new Map<
+    string,
+    { name: string; code: string | null; amount: number }
+  >();
   const expenseHeads = new Map<string, number>();
 
   let income = 0;
@@ -460,15 +457,22 @@ function summarize(
     /* Signed amounts: a contra posting lowers the head it belongs to. */
     if (posting.kind === "income") {
       income += posting.amount;
-      if (isFeeCollectionHead(posting.accountName)) {
+      if (isStudentFeeIncome({
+        name: posting.accountName,
+        code: posting.accountCode,
+      })) {
         feeCollectionIncome += posting.amount;
       } else {
         otherIncome += posting.amount;
       }
-      incomeHeads.set(
-        posting.accountName,
-        toNum(incomeHeads.get(posting.accountName)) + posting.amount,
-      );
+      const headKey = posting.accountCode || posting.accountName;
+      const head = incomeHeads.get(headKey) || {
+        name: posting.accountName,
+        code: posting.accountCode ?? null,
+        amount: 0,
+      };
+      head.amount += posting.amount;
+      incomeHeads.set(headKey, head);
     } else {
       expense += posting.amount;
       expenseHeads.set(
@@ -499,6 +503,14 @@ function summarize(
       }));
   };
 
+  const positiveIncomeHeads = [...incomeHeads.values()]
+    .filter((head) => head.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+  const positiveIncomeTotal = positiveIncomeHeads.reduce(
+    (sum, head) => sum + head.amount,
+    0,
+  );
+
   return {
     income,
     expense,
@@ -510,7 +522,17 @@ function summarize(
       1,
       ...buckets.map((bucket) => Math.max(bucket.income, bucket.expense)),
     ),
-    incomeHeads: toSlices(incomeHeads, "income"),
+    incomeHeads: positiveIncomeHeads.map((head, index) => ({
+      name: head.name,
+      isFeeCollection: isStudentFeeIncome({
+        name: head.name,
+        code: head.code,
+      }),
+      amount: head.amount,
+      kind: "income",
+      color: PALETTE[index % PALETTE.length],
+      percentage: share(head.amount, positiveIncomeTotal),
+    })),
     expenseHeads: toSlices(expenseHeads, "expense"),
     feeCollectionIncome,
     otherIncome,
@@ -574,7 +596,7 @@ export default function StatisticsPage() {
         fetchAllReportRows<Account>((from, to) =>
           supabase
             .from("accounts")
-            .select("id, name, account_type")
+            .select("id, code, name, account_type")
             .eq("school_id", schoolId)
             .range(from, to),
         ),
@@ -1276,7 +1298,7 @@ export default function StatisticsPage() {
                 />
 
                 <Breakdown
-                  slices={summary.incomeHeads.filter((slice) => isFeeCollectionHead(slice.name))}
+                  slices={summary.incomeHeads.filter((slice) => slice.isFeeCollection)}
                   empty="No fee collection in this period"
                 />
               </Glass>
@@ -1291,7 +1313,7 @@ export default function StatisticsPage() {
                 />
 
                 <Breakdown
-                  slices={summary.incomeHeads.filter((slice) => !isFeeCollectionHead(slice.name))}
+                  slices={summary.incomeHeads.filter((slice) => !slice.isFeeCollection)}
                   empty="No other income in this period"
                 />
               </Glass>

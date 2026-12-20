@@ -1,5 +1,6 @@
 type Account = {
   id: string;
+  code?: string | null;
   name: string;
   account_type: string;
 };
@@ -40,11 +41,33 @@ type FeePayment = {
 
 export type IncomePosting = {
   kind: "income";
+  accountCode: string | null;
   accountName: string;
   entryId: string;
   date: string;
   amount: number;
 };
+
+const STUDENT_FEE_ACCOUNT_NAMES = new Set([
+  "fees",
+  "fee income",
+  "fees income",
+  "student fees",
+  "student fee income",
+]);
+
+export function isStudentFeeIncome(
+  account: Pick<Account, "code" | "name">,
+) {
+  const code = account.code?.trim().toLowerCase();
+  if (code) return code === "student_fees";
+
+  const name = account.name.trim().toLowerCase();
+  return (
+    STUDENT_FEE_ACCOUNT_NAMES.has(name) ||
+    name.startsWith("student fee ")
+  );
+}
 
 function toAmount(value: number | string | null) {
   return Number(value || 0) || 0;
@@ -89,6 +112,7 @@ export function buildIncomePostings(
     if (!payment.payment_date || amount === 0) continue;
     postings.push({
       kind: "income",
+      accountCode: "STUDENT_FEES",
       accountName: "Student Fees",
       entryId: payment.id,
       date: payment.payment_date,
@@ -112,6 +136,7 @@ export function buildIncomePostings(
     if (!journal.entry_date || amount === 0) continue;
     postings.push({
       kind: "income",
+      accountCode: account.code ?? null,
       accountName: account.name,
       entryId: journal.id,
       date: journal.entry_date,
@@ -144,6 +169,7 @@ export function buildIncomePostings(
     if (!transaction.transaction_date || amount === 0) continue;
     postings.push({
       kind: "income",
+      accountCode: account.code ?? null,
       accountName: account.name,
       entryId: entry.transaction_id,
       date: transaction.transaction_date,
