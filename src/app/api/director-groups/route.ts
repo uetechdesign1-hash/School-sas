@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   requireSchoolCreator,
@@ -71,7 +72,6 @@ export async function POST(request: Request) {
   let cleanupCreatedUser: (() => Promise<void>) | null = null;
   try {
     const { admin, user } = await requireSchoolCreator(request);
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || new URL(request.url).origin;
     const body = await request.json().catch(() => ({}));
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const directorName = typeof body.directorName === "string" ? body.directorName.trim() : "";
@@ -84,17 +84,20 @@ export async function POST(request: Request) {
       return json({ success: false, error: "Enter a valid Director email address." }, 400);
     }
 
-    const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
-      redirectTo: `${baseUrl}/auth/callback`,
-      data: { full_name: directorName, account_type: "school_director" },
+    const temporaryPassword = randomBytes(18).toString("base64url");
+    const { data: created, error: createError } = await admin.auth.admin.createUser({
+      email,
+      password: temporaryPassword,
+      email_confirm: true,
+      user_metadata: { full_name: directorName, account_type: "school_director" },
     });
-    if (inviteError || !invited.user) {
+    if (createError || !created.user) {
       return json(
-        { success: false, error: inviteError?.message || "Unable to invite the Director." },
+        { success: false, error: createError?.message || "Unable to create the Director account." },
         409,
       );
     }
-    const createdUserId = invited.user.id;
+    const createdUserId = created.user.id;
     cleanupCreatedUser = async () => {
       const { error: profileError } = await admin.from("user_profiles").delete().eq("id", createdUserId);
       const { error: legacyProfileError } = await admin.from("profiles").delete().eq("id", createdUserId);
@@ -129,7 +132,12 @@ export async function POST(request: Request) {
       throw new Error(groupError?.message || "Unable to create the Director group.");
     }
 
-    return json({ success: true, group, message: `Director invitation sent to ${email}.` }, 201);
+    return json({
+      success: true,
+      group,
+      credentials: { email, temporaryPassword },
+      message: `Director account created. Share the temporary password with ${directorName}.`,
+    }, 201);
   } catch (error) {
     if (cleanupCreatedUser) {
       try {
