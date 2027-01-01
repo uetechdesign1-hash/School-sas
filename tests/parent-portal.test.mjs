@@ -62,6 +62,7 @@ const { hasParentPortalAccess, normalizeParentMobile } = await import("../src/li
 const { isModuleRouteAllowed } = await import("../src/lib/school-context/module-routes.ts");
 const { canAccessSchoolPath, parseEnabledModules } = await import("../src/lib/modules.ts");
 const { default: ParentDashboard } = await import("../src/app/parent/dashboard/page.tsx");
+const { GET: getParentFeed } = await import("../src/app/api/parent/feed/route.ts");
 const { default: ParentChangePassword } = await import("../src/app/parent/change-password/page.tsx");
 
 function fixture() {
@@ -421,4 +422,25 @@ test("dashboard shows only published records for the selected linked student and
   for (const hidden of ["Draft marks", "Other child secret", "Other section homework", "Private lesson plan", "Other fee secret", "Draft event", "Other school circular"]) {
     assert.doesNotMatch(html, new RegExp(hidden));
   }
+  const response = await getParentFeed(new Request("https://example.test/api/parent/feed?schoolId=eligible&studentId=one"));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const feed = await response.json();
+  assert.deepEqual(feed.entries.map((item) => item.title).sort(), ["Class homework", "Own marks", "Own progress", "School circular"]);
+  assert.ok(feed.entries.every((item) => !("author_id" in item)));
+});
+
+test("parent feed rejects password changes pending, unlinked students, and non-Plan 3 schools", async () => {
+  const state = fixture();
+  const request = (schoolId, studentId) => new Request(`https://example.test/api/parent/feed?schoolId=${schoolId}&studentId=${studentId}`);
+  assert.equal((await getParentFeed(request("eligible", "one"))).status, 403);
+  state.tables.parent_accounts[0].must_change_password = false;
+  assert.equal((await getParentFeed(request("eligible", "three"))).status, 403);
+  assert.equal((await getParentFeed(request("expired", "two"))).status, 403);
+  for (const modules of [["fees"], ["payroll"], ["fees", "payroll"]]) {
+    state.tables.schools[0].enabled_modules = modules;
+    assert.equal((await getParentFeed(request("eligible", "one"))).status, 401);
+  }
+  state.signedIn = false;
+  assert.equal((await getParentFeed(request("eligible", "one"))).status, 401);
 });

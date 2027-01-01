@@ -89,6 +89,10 @@ manually authored Plan 3 records, not automatically calculated balances or
 copies of existing payroll calendars. Parents see only published items for their
 linked child and school.
 
+`GET /api/parent/feed` accepts `schoolId` and `studentId`; it verifies the
+parent's eligible link and password-change status before returning published
+items with no cache.
+
 The SQL integration fixtures in `tests/fixtures/class-teacher-schema.sql` and
 `tests/fixtures/class-teacher-check.sql` are for a **fresh disposable PostgreSQL
 cluster only**, never a real school database. With `wal_level=logical`, run

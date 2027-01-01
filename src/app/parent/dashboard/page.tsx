@@ -3,9 +3,7 @@ import { getParentSessionAccess } from "@/lib/parent/server";
 import { parseParentSelection, type ParentSelectionParams } from "@/lib/parent/selections";
 import { ParentAssignmentUpdates } from "@/components/teacher/assignment-updates";
 import { MessageTeacher } from "@/components/parent/message-teacher";
-import { pagedRead } from "@/lib/supabase/paged-read";
-
-type PortalItem = { id: string; kind: string; title: string; body: string; record_date: string; author_id?: string; marks_obtained?: number | null; marks_max?: number | null };
+import { loadParentFeed } from "@/lib/parent/feed";
 
 export default async function ParentDashboardPage({
   searchParams,
@@ -67,27 +65,7 @@ export default async function ParentDashboardPage({
   const studentName = (student: typeof selectedStudent) =>
     [student.first_name, student.middle_name, student.last_name].filter(Boolean).join(" ");
 
-  const [personal, homework, schoolPublications, personalPublications] = await Promise.all([
-    pagedRead((from, to) => access.admin.from("plan3_teaching_records").select("id,kind,title,body,record_date,author_id,marks_obtained,marks_max")
-      .eq("school_id", selectedSchool.id).eq("student_id", selectedStudent.id).eq("published", true)
-      .in("kind", ["attendance", "homework", "marks", "message"]).order("record_date", { ascending: false }).order("id").range(from, to)),
-    selectedStudent.academic_year_id && selectedStudent.class_id
-      ? pagedRead((from, to) => {
-        let query = access.admin.from("plan3_teaching_records").select("id,kind,title,body,record_date,author_id,marks_obtained,marks_max")
-          .eq("school_id", selectedSchool.id).eq("academic_year_id", selectedStudent.academic_year_id)
-          .eq("class_id", selectedStudent.class_id).is("student_id", null).eq("published", true).eq("kind", "homework");
-        query = selectedStudent.section_id ? query.eq("section_id", selectedStudent.section_id) : query.is("section_id", null);
-        return query.order("record_date", { ascending: false }).order("id").range(from, to);
-      }) : Promise.resolve({ data: [], error: null }),
-    pagedRead((from, to) => access.admin.from("plan3_publications").select("id,kind,title,body,record_date")
-      .eq("school_id", selectedSchool.id).is("student_id", null).eq("published", true)
-      .order("record_date", { ascending: false }).order("id").range(from, to)),
-    pagedRead((from, to) => access.admin.from("plan3_publications").select("id,kind,title,body,record_date")
-      .eq("school_id", selectedSchool.id).eq("student_id", selectedStudent.id).eq("published", true)
-      .order("record_date", { ascending: false }).order("id").range(from, to)),
-  ]);
-  for (const result of [personal, homework, schoolPublications, personalPublications]) if (result.error) throw result.error;
-  const entries: PortalItem[] = [...personal.data, ...homework.data, ...schoolPublications.data, ...personalPublications.data];
+  const entries = await loadParentFeed(access, selectedSchool.id, selectedStudent);
   const features = [
     { label: "Attendance", kinds: ["attendance"] }, { label: "Homework", kinds: ["homework"] },
     { label: "Exam marks", kinds: ["marks"] }, { label: "Progress reports and schedules", kinds: ["progress", "schedule"] },

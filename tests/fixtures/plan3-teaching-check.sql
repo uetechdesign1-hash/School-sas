@@ -30,6 +30,11 @@ BEGIN
   assignment := public.set_class_teacher_assignment(admin_actor, school, year_id, class_id, section_id, teacher1, NULL, NULL);
   attendance := public.plan3_teacher_write(actor1, school, year_id, class_id, section_id, NULL, student,
     'attendance', 'Present', '', today, true, NULL, NULL);
+  denied := false;
+  BEGIN PERFORM public.plan3_teacher_write(actor1, school, year_id, class_id, section_id, NULL, student,
+    'attendance', 'Absent', '', today, true, NULL, NULL);
+  EXCEPTION WHEN unique_violation THEN denied := true; END;
+  IF NOT denied THEN RAISE EXCEPTION 'Duplicate attendance was allowed'; END IF;
   marks_id := public.plan3_teacher_write(actor1, school, year_id, class_id, section_id, NULL, student,
     'marks', 'Mathematics', '', today, false, 80, 100);
   PERFORM public.plan3_teacher_write(actor1, school, year_id, class_id, section_id, marks_id, student,
@@ -59,6 +64,14 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'Teacher wrote to a student outside the assignment'; END IF;
 
+  UPDATE public.parent_accounts SET must_change_password = true WHERE user_id = parent_id;
+  denied := false;
+  BEGIN PERFORM public.plan3_parent_message(parent_id, student, 'Question', 'Hello teacher');
+  EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
+  IF NOT denied THEN RAISE EXCEPTION 'Parent awaiting password change sent a message'; END IF;
+  IF EXISTS (SELECT 1 FROM public.plan3_teaching_records WHERE kind = 'message')
+  THEN RAISE EXCEPTION 'Blocked message was persisted'; END IF;
+  UPDATE public.parent_accounts SET must_change_password = false WHERE user_id = parent_id;
   PERFORM public.plan3_parent_message(parent_id, student, 'Question', 'Hello teacher');
   denied := false;
   BEGIN PERFORM public.plan3_parent_message(actor2, student, 'Question', 'Hello');

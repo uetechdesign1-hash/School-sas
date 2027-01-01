@@ -88,6 +88,19 @@ test("parent messaging uses the signed-in user and denies unlinked students", as
   assert.deepEqual(state.calls[0], { name: "plan3_parent_message", args: { p_actor: actor, p_student: student, p_title: "Hello", p_body: "Question" } });
 });
 
+test("duplicate attendance returns a clear conflict and updates pass the record ID", async () => {
+  const state = fixture();
+  state.rpcError = { code: "23505" };
+  const attendance = { ...record, kind: "attendance", title: "Present", marksObtained: null, marksMax: null };
+  const conflict = await teacher.POST(post("/api/teacher/teaching", attendance));
+  assert.equal(conflict.status, 409);
+  assert.match((await conflict.json()).error, /already exists.*Edit the existing record/i);
+  state.rpcError = null;
+  const response = await teacher.POST(post("/api/teacher/teaching", { ...attendance, id: id(7) }));
+  assert.equal(response.status, 200);
+  assert.equal(state.calls.at(-1).args.p_id, id(7));
+});
+
 test("publication access rejects Plan 1 and Plan 2 schools before reading data", async () => {
   const state = fixture();
   for (const modules of [["fees"], ["payroll"], ["fees", "payroll"]]) {
