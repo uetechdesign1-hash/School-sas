@@ -377,6 +377,8 @@ export default function DashboardLayout({
               ? "/super-admin"
               : profile?.is_active === true && profile.platform_role === "sales_rep"
                 ? "/sales"
+                : profile?.is_active === true && profile.platform_role === "school_director"
+                  ? "/director"
                 : "/login?reason=no-school",
           );
           return;

@@ -87,8 +87,8 @@ export default function ForgotPasswordPage() {
           )}
           <p className="mt-2 text-sm text-slate-500">
             {verificationType === "email"
-              ? "Enter the same email used when your staff or school principal account was created."
-              : "We'll verify your phone number and school code to send you a password reset link."}
+              ? "Enter the email used for your school, Director, Sales Team, or Super Admin account."
+              : "We will verify your phone number and school code to send you a password reset link."}
           </p>
         </div>
 
@@ -165,7 +165,7 @@ export default function ForgotPasswordPage() {
         {verificationType === "verification" && (
           <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-xl">
             <p className="text-xs text-blue-700">
-              We'll verify your phone number and school code against our records. If verified,
+              We will verify your phone number and school code against our records. If verified,
               a password reset link will be sent to your email on file.
             </p>
           </div>

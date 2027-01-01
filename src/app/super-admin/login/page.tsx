@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import Link from "next/link";
 
 export default function SuperAdminLoginPage() {
   const router = useRouter();
@@ -128,9 +129,14 @@ export default function SuperAdminLoginPage() {
         return;
       }
 
+      if (profile.platform_role === "school_director") {
+        router.replace("/director");
+        return;
+      }
+
       await supabase.auth.signOut();
       throw new Error(
-        "This account does not have active Super Admin or Sales Team access."
+        "This account does not have active Super Admin, Sales Team, or Director access."
       );
     } catch (err: any) {
       setError(
@@ -240,8 +246,15 @@ export default function SuperAdminLoginPage() {
             </button>
           </form>
 
+          <Link
+            href="/forgot-password"
+            className="mt-5 block text-center text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+          >
+            Forgot password?
+          </Link>
+
           <p className="mt-7 text-center text-xs leading-5 text-slate-400">
-            Authorized SCB Super Admins and Sales Team members only.
+            Authorized SCB Super Admins, Sales Team members, and School Directors only.
           </p>
         </div>
       </div>

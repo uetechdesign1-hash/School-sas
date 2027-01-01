@@ -508,7 +508,7 @@ export default function LoginPage() {
             </button>
 
             <p className="mt-2 text-xs text-slate-500">
-              For staff accounts and school principal accounts. A reset link will be emailed to the address used when the account was created.
+              For staff, school Principal, and Director accounts. A reset link will be emailed to the address used when the account was created.
             </p>
 
             {/* STAFF INFO */}

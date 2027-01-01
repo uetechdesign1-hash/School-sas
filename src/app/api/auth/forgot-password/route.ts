@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { getPublicOrigin } from "@/lib/auth/public-origin";
 
 export const dynamic = "force-dynamic";
 
@@ -49,8 +50,7 @@ export async function POST(request: Request) {
         },
       });
 
-      // Determine redirect URL - use BASE_URL env var or fallback to request origin
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || new URL(request.url).origin;
+      const baseUrl = getPublicOrigin(request);
 
       const { error } = await supabase.auth.resetPasswordForEmail(
         normalizedEmail,
@@ -180,7 +180,7 @@ export async function POST(request: Request) {
         );
       }
 
-      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || new URL(request.url).origin;
+      const baseUrl = getPublicOrigin(request);
       if (!publishableKey) {
         return NextResponse.json(
           { error: "Supabase client configuration is incomplete." },

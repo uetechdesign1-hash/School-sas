@@ -6,6 +6,7 @@ import {
   processProvisioningJob,
   type ProvisioningMode,
 } from "@/lib/business/provisioning";
+import { getPublicOrigin } from "@/lib/auth/public-origin";
 
 export const dynamic = "force-dynamic";
 
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
     const { data: auth, error: authError } = await db.auth.getUser(token);
     if (authError || !auth.user) return json({ success: false, error: "You must be signed in." }, 401);
 
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || new URL(request.url).origin;
+    const baseUrl = getPublicOrigin(request);
     let admin: SupabaseClient | null = null;
     const getAdmin = () => (admin ??= authAdminClient());
 
