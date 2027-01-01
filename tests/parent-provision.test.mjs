@@ -125,6 +125,21 @@ test("requires authentication and an active school administrator", async () => {
   assert.equal((await POST(request())).status, 200);
 });
 
+test("accepts only active authorized school roles or an active super admin", async () => {
+  const state = fixture();
+  for (const role of ["owner", "admin", "principal", "school_admin"]) {
+    state.tables.school_users[0].role = role;
+    assert.equal((await POST(request())).status, 200);
+  }
+  state.tables.school_users[0].is_active = false;
+  assert.equal((await POST(request())).status, 403);
+  state.tables.user_profiles[0].platform_role = "super_admin";
+  state.tables.user_profiles[0].is_active = false;
+  assert.equal((await POST(request())).status, 403);
+  state.tables.user_profiles[0].is_active = true;
+  assert.equal((await POST(request())).status, 200);
+});
+
 test("rejects expired or missing Plan 3 and students from another school", async () => {
   const state = fixture();
   state.tables.schools[0].expires_on = "2000-01-01";
@@ -138,6 +153,19 @@ test("rejects expired or missing Plan 3 and students from another school", async
   state.tables.school_subscriptions[0].expires_on = new Date().toISOString().slice(0, 10);
   assert.equal((await POST(request({ studentIds: [child, outsider] }))).status, 403);
   assert.equal(state.created.length, 0);
+});
+
+test("rejects invalid mobile numbers and empty or duplicate student selections", async () => {
+  const state = fixture();
+  for (const overrides of [
+    { mobile: "123" },
+    { studentIds: [] },
+    { studentIds: [child, child] },
+  ]) {
+    assert.equal((await POST(request(overrides))).status, 400);
+  }
+  assert.equal(state.created.length, 0);
+  assert.equal(state.calls.length, 0);
 });
 
 test("creates a dedicated account and links explicitly selected siblings through the RPC", async () => {
@@ -193,11 +221,13 @@ test("Plan 1 and Plan 2 schools cannot provision parent access", async () => {
   assert.equal(state.calls.length, 0);
 });
 
-test("requires a temporary password only when creating an account", async () => {
+test("validates supplied temporary passwords and requires one for new accounts", async () => {
   const state = fixture();
   assert.equal((await POST(request({ tempPassword: "" }))).status, 400);
   state.tables.parent_accounts.push({ user_id: parent, mobile: "9876543210", is_active: true });
-  assert.equal((await POST(request({ tempPassword: "short" }))).status, 200);
+  assert.equal((await POST(request({ tempPassword: "short" }))).status, 400);
+  assert.equal((await POST(request({ tempPassword: {} }))).status, 400);
+  assert.equal((await POST(request({ tempPassword: "" }))).status, 200);
   assert.equal(state.created.length, 0);
 });
 
@@ -206,7 +236,9 @@ test("returns a recovery reference for uncertain linking", async () => {
   state.failRpc = true;
   const response = await POST(request());
   assert.equal(response.status, 500);
-  assert.equal((await response.json()).recoveryUserId, parent);
+  const result = await response.json();
+  assert.equal(result.recoveryUserId, parent);
+  assert.match(result.error, /database account and student links.*before Auth cleanup or retry/);
 });
 
 test("student picker requires authorization and is restricted to the selected school", async () => {

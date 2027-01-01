@@ -99,6 +99,10 @@ export async function POST(request: Request) {
       new Set(studentIds).size !== studentIds.length) {
     return json({ error: "Provide a valid mobile number and verified students." }, 400);
   }
+  if ((input.tempPassword !== undefined && typeof input.tempPassword !== "string") ||
+      (password.length > 0 && password.length < 8)) {
+    return json({ error: "A temporary password must be at least 8 characters." }, 400);
+  }
 
   let createdUserId: string | null = null;
   try {
@@ -150,7 +154,7 @@ export async function POST(request: Request) {
     if (createdUserId) {
       console.error("PARENT PROVISIONING INCOMPLETE; AUTH USER MAY REQUIRE CLEANUP:", createdUserId, error);
       return json({
-        error: "Provisioning could not be confirmed. Contact a Super Admin to check the recovery reference before retrying.",
+        error: "Provisioning could not be confirmed. Ask a Super Admin to check the database account and student links using the recovery reference before Auth cleanup or retry.",
         recoveryUserId: createdUserId,
       }, 500);
     }

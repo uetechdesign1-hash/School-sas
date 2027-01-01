@@ -1,33 +1,31 @@
 import { redirect } from "next/navigation";
 import { getParentSessionAccess } from "@/lib/parent/server";
+import { parseParentSelection, type ParentSelectionParams } from "@/lib/parent/selections";
 
 const features = ["Attendance", "Homework", "Marks", "Circulars", "Fee Reminders", "Messages"];
 
 export default async function ParentDashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ school?: string | string[]; child?: string | string[] }>;
+  searchParams: Promise<ParentSelectionParams>;
 }) {
   const access = await getParentSessionAccess();
   if (!access) redirect("/login");
 
-  const { school, child } = await searchParams;
-  if ((school !== undefined && typeof school !== "string") ||
-      (child !== undefined && typeof child !== "string")) {
-    redirect("/parent/dashboard");
-  }
+  const selection = parseParentSelection(await searchParams);
+  if (!selection) redirect("/parent/dashboard");
+  const { school, child } = selection;
   const selectedSchool = school
     ? access.schools.find((item) => item.id === school)
     : access.schools[0];
   if (!selectedSchool) redirect("/parent/dashboard");
-  if (access.account.must_change_password) {
-    redirect(`/parent/change-password?school=${encodeURIComponent(selectedSchool.id)}`);
-  }
-
   const students = access.students.filter((student) => student.school_id === selectedSchool.id);
   const selectedStudent = child ? students.find((student) => student.id === child) : students[0];
   if (!selectedStudent) {
     redirect(`/parent/dashboard?school=${encodeURIComponent(selectedSchool.id)}`);
+  }
+  if (access.account.must_change_password) {
+    redirect(`/parent/change-password?school=${encodeURIComponent(selectedSchool.id)}`);
   }
   const [classes, sections] = await Promise.all([
     selectedStudent.class_id

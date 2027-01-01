@@ -200,6 +200,15 @@ test("invalid passwords and non-entitled schools never receive a session", async
   assert.equal(state.session, null);
 });
 
+test("a parent without student links cannot receive a session", async () => {
+  const state = fixture();
+  state.tables.parent_students = [];
+  const response = await POST(request());
+  assert.equal(response.status, 403);
+  assert.equal(response.headers.get("set-cookie"), null);
+  assert.equal(state.session, null);
+});
+
 test("school selection is returned only after authentication and before session creation", async () => {
   const state = fixture();
   activateSecondSchool(state);
@@ -215,6 +224,7 @@ test("school selection is returned only after authentication and before session 
       { id: "expired", name: "Second School" },
     ],
   });
+  assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(state.session, null);
 
   response = await POST(request("9876543210", "correct", "expired"));
@@ -228,7 +238,10 @@ test("school selection rejects unlinked and newly expired schools without issuin
   let response = await POST(request("9876543210", "correct", "unlinked"));
   assert.equal(response.status, 403);
   assert.equal(state.session, null);
-  state.tables.schools[1].status = "suspended";
+  response = await POST(request());
+  assert.equal((await response.json()).requiresSchoolSelection, true);
+  assert.equal(state.session, null);
+  state.tables.school_subscriptions[1].expires_on = "2000-01-01";
   response = await POST(request("9876543210", "correct", "expired"));
   assert.equal(response.status, 403);
   assert.equal(state.session, null);
@@ -327,4 +340,21 @@ test("first-login password page preserves only a currently eligible school", asy
     ParentChangePassword({ searchParams: Promise.resolve({ school: "expired" }) }),
     /redirect:\/parent\/change-password$/,
   );
+});
+
+test("parent pages reject unowned and conflicting school or student identifiers", async () => {
+  const state = fixture();
+  activateSecondSchool(state);
+  state.tables.parent_accounts[0].must_change_password = false;
+  const valid = renderToStaticMarkup(await dashboard({ schoolId: "eligible", studentId: "one" }));
+  assert.match(valid, /<h2[^>]*>One<\/h2>/);
+  await assert.rejects(dashboard({ schoolId: "eligible", studentId: "three" }), /redirect:\/parent\/dashboard\?school=eligible$/);
+  await assert.rejects(dashboard({ school: "eligible", schoolId: "expired" }), /redirect:\/parent\/dashboard$/);
+  const change = (params) => ParentChangePassword({ searchParams: Promise.resolve(params) });
+  assert.equal((await change({ schoolId: "eligible", studentId: "one" })).props.children[2].props.schoolId, "eligible");
+  await assert.rejects(change({ schoolId: "eligible", studentId: "three" }), /redirect:\/parent\/change-password$/);
+  await assert.rejects(change({ school: "eligible", child: "two" }), /redirect:\/parent\/change-password$/);
+  await assert.rejects(change({ schoolId: "unlinked" }), /redirect:\/parent\/change-password$/);
+  state.tables.schools[0].status = "suspended";
+  await assert.rejects(change({ studentId: "one" }), /redirect:\/parent\/change-password$/);
 });

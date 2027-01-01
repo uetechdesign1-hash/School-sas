@@ -25,6 +25,8 @@ New accounts receive the temporary password entered by the administrator,
 which must be shared securely with the verified parent. The parent must change
 it on first sign-in. Existing active accounts retain their credentials and
 links, including links in other schools; inactive accounts are rejected.
+The temporary password is optional for an existing account; if supplied, it
+must contain at least eight characters and will not replace its password.
 Both mapping tables and the provisioning function are service-role-only.
 Never expose the service key to the browser.
 
@@ -41,8 +43,10 @@ changes. No parent account can sign in until it has at least one eligible
 student link. When multiple schools qualify, the first authenticated login
 request returns their IDs and names without setting a session. The client
 resubmits the credentials with `schoolId`; eligibility is checked again before
-cookies are issued. The dashboard validates school and child selections against
-the current account links and entitlements on every request.
+cookies are issued. The dashboard and password page validate supplied school
+and child selections against current account links and entitlements on every
+request. They accept `school` / `child` or `schoolId` / `studentId` query
+parameters; conflicting or unauthorized selections are rejected.
 
 Ensure Supabase Auth's password-sign-in rate limits and the deployment's abuse
 controls are configured before exposing the login. A multi-school sign-in
