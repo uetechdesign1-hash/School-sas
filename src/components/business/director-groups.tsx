@@ -36,6 +36,9 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
   const [credentials, setCredentials] = useState<DirectorCredentials | null>(null);
   const [editingGroup, setEditingGroup] = useState("");
   const [groupNameDraft, setGroupNameDraft] = useState("");
+  const [editingDirector, setEditingDirector] = useState("");
+  const [directorNameDraft, setDirectorNameDraft] = useState("");
+  const [directorPhoneDraft, setDirectorPhoneDraft] = useState("");
 
   const loadGroups = useCallback(async () => {
     try {
@@ -180,6 +183,48 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
     }
   }
 
+  async function editDirector(group: DirectorGroup, save: boolean) {
+    if (!group.director_user_id) {
+      setError("This group has no Director account.");
+      return;
+    }
+    try {
+      setSaving(true);
+      setError("");
+      setNotice("");
+      const { data: { session }, error: sessionError } = await createClient().auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session?.access_token) throw new Error("Please sign in again.");
+      const response = await fetch("/api/super-admin/directors/manage", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: save ? "update_profile" : "get_profile",
+          directorUserId: group.director_user_id,
+          ...(save ? { fullName: directorNameDraft, phone: directorPhoneDraft } : {}),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || "Unable to update the Director profile.");
+      if (save) {
+        setEditingDirector("");
+        setNotice("Director profile updated.");
+        await loadGroups();
+      } else {
+        setDirectorNameDraft(result.director.full_name ?? "");
+        setDirectorPhoneDraft(result.director.phone ?? "");
+        setEditingDirector(group.id);
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update the Director profile.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <>
       <PageHeader title="School branches" description="Create a Director account, then add school branches with their own Principal accounts and school records." />
@@ -212,6 +257,16 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
         {!loading && groups.length === 0 ? <Card><p className="text-sm text-slate-600">No Director groups yet.</p></Card> : null}
         {groups.map((group) => (
           <Card key={group.id} title={group.name}>
+            {editingDirector === group.id ? (
+              <form className="mb-4 grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); void editDirector(group, true); }}>
+                <Field label="Director name" required><input className={inputClass} value={directorNameDraft} onChange={(event) => setDirectorNameDraft(event.target.value)} required /></Field>
+                <Field label="Director mobile number"><input className={inputClass} type="tel" value={directorPhoneDraft} onChange={(event) => setDirectorPhoneDraft(event.target.value)} /></Field>
+                <div className="flex flex-wrap gap-2 sm:col-span-2">
+                  <button type="submit" className={buttonClass()} disabled={saving}>{saving ? "Saving..." : "Save Director"}</button>
+                  <button type="button" className={buttonClass("secondary")} disabled={saving} onClick={() => setEditingDirector("")}>Cancel</button>
+                </div>
+              </form>
+            ) : null}
             {editingGroup === group.id ? (
               <form className="mb-4 flex flex-wrap gap-2" onSubmit={(event) => void renameGroup(event, group)}>
                 <input className={`${inputClass} !w-auto min-w-56`} value={groupNameDraft} onChange={(event) => setGroupNameDraft(event.target.value)} aria-label="School group name" required />
@@ -231,6 +286,7 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
                 <button type="button" className={buttonClass("secondary")} onClick={() => { setEditingGroup(group.id); setGroupNameDraft(group.name); }}>Rename group</button>
                 {isAdmin ? (
                   <>
+                    <button type="button" className={buttonClass("secondary")} disabled={saving} onClick={() => void editDirector(group, false)}>Edit Director</button>
                     <button type="button" className={buttonClass("secondary")} onClick={() => void manageDirector("reset_password", group)}>Reset Director password</button>
                     <button type="button" className={buttonClass("secondary")} onClick={() => void manageDirector("delete", group)}>Delete Director</button>
                     <button type="button" className={buttonClass("secondary")} onClick={() => void manageDirector("delete_group", group)}>Delete group</button>

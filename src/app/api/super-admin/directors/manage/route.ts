@@ -16,6 +16,47 @@ export async function POST(request: Request) {
     const directorUserId = typeof body.directorUserId === "string" ? body.directorUserId : "";
     const groupId = typeof body.groupId === "string" ? body.groupId : "";
 
+    if (action === "get_profile" || action === "update_profile") {
+      if (!directorUserId) return json({ success: false, error: "Director account is required." }, 400);
+      const { data: group, error: groupError } = await admin
+        .from("director_groups")
+        .select("id")
+        .eq("director_user_id", directorUserId)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (groupError) throw groupError;
+      if (!group) return json({ success: false, error: "Active Director account not found." }, 404);
+
+      if (action === "update_profile") {
+        const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
+        const phone = typeof body.phone === "string" ? body.phone.trim() : "";
+        if (!fullName) return json({ success: false, error: "Director name is required." }, 400);
+        if (phone && (!/^\+?[\d ()-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, "")))) {
+          return json({ success: false, error: "Enter a valid mobile number (7 to 15 digits)." }, 400);
+        }
+        const { data: updated, error: updateError } = await admin
+          .from("user_profiles")
+          .update({ full_name: fullName, phone: phone || null })
+          .eq("id", directorUserId)
+          .eq("platform_role", "school_director")
+          .select("id,full_name,email,phone")
+          .maybeSingle();
+        if (updateError) throw updateError;
+        if (!updated) return json({ success: false, error: "Director profile not found." }, 404);
+        return json({ success: true, director: updated });
+      }
+
+      const { data: director, error: profileError } = await admin
+        .from("user_profiles")
+        .select("id,full_name,email,phone")
+        .eq("id", directorUserId)
+        .eq("platform_role", "school_director")
+        .maybeSingle();
+      if (profileError) throw profileError;
+      if (!director) return json({ success: false, error: "Director profile not found." }, 404);
+      return json({ success: true, director });
+    }
+
     if (action === "reset_password") {
       if (!directorUserId) return json({ success: false, error: "Director account is required." }, 400);
       const { data: group, error: groupError } = await admin
