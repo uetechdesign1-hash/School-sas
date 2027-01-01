@@ -113,6 +113,8 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<SaleResult | null>(null);
   const [loginState, setLoginState] = useState<{ ok: boolean; message: string } | null>(null);
+  const [branchLinkError, setBranchLinkError] = useState("");
+  const directorGroupId = search.get("directorGroup");
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
 
@@ -208,6 +210,23 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
     setForm((current) => ({ ...current, planCode: code, unitPrice: "" }));
   }
 
+  async function linkBranchToDirectorGroup(schoolId: string) {
+    if (!directorGroupId) return;
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!session?.access_token) throw new Error("Please sign in again before linking the branch.");
+    const response = await fetch(`/api/director-groups/${directorGroupId}/branches`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ schoolId, branchName: form.schoolName.trim() }),
+    });
+    const body = await response.json();
+    if (!response.ok || !body.success) throw new Error(body.error || "Unable to link the school to the Director group.");
+  }
+
   // Prefill the negotiable price with the configured default once it is known.
   useEffect(() => {
     if (quote && form.unitPrice === "") {
@@ -301,6 +320,14 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
           owner: { name: form.ownerName.trim(), email: form.ownerEmail.trim().toLowerCase(), phone: form.ownerPhone.trim() || null },
         },
       });
+      if (directorGroupId) {
+        try {
+          await linkBranchToDirectorGroup(sale.school_id);
+          setBranchLinkError("");
+        } catch (linkError) {
+          setBranchLinkError(getErrorMessage(linkError, "The school was created but could not be linked to the Director group."));
+        }
+      }
       setResult(sale);
 
       const outcome = await runProvisioningJob(
@@ -326,7 +353,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
   if (result) {
     return (
       <>
-        <PageHeader title="School created" />
+        <PageHeader title={directorGroupId ? "School branch created" : "School created"} />
         <Card>
           <div className="flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 h-6 w-6 text-emerald-600" />
@@ -334,6 +361,19 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
               <p>
                 <strong>{form.schoolName}</strong> was created with its agreement ({formatInr(result.quote.total_amount)}), ownership record and first invoice.
               </p>
+              {branchLinkError ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-800">
+                  The school and Principal account were created, but the branch could not be linked to its Director group: {branchLinkError}
+                  <button type="button" className="ml-2 font-semibold underline" onClick={async () => {
+                    try {
+                      setBranchLinkError("");
+                      await linkBranchToDirectorGroup(result.school_id);
+                    } catch (linkError) {
+                      setBranchLinkError(getErrorMessage(linkError, "Unable to link the school branch."));
+                    }
+                  }}>Retry linking</button>
+                </div>
+              ) : null}
               {loginState?.ok ? (
                 <p className="text-emerald-700">{loginState.message}</p>
               ) : (
@@ -345,8 +385,8 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
                 <Link className={buttonClass()} href={`${basePath}/schools/${result.school_id}`}>
                   Open school
                 </Link>
-                <Link className={buttonClass("secondary")} href={`${basePath}/schools/new`} onClick={() => router.refresh()}>
-                  Add another school
+                <Link className={buttonClass("secondary")} href={directorGroupId ? `${basePath}/schools/new?directorGroup=${directorGroupId}` : `${basePath}/schools/new`} onClick={() => router.refresh()}>
+                  {directorGroupId ? "Add another branch" : "Add another school"}
                 </Link>
               </div>
             </div>
@@ -360,7 +400,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
 
   return (
     <>
-      <PageHeader title="Add new school" description={lead ? `Converting lead: ${lead.school_name}` : "Complete each step with the school before creating the account."} />
+      <PageHeader title={directorGroupId ? "Add school branch" : "Add new school"} description={lead ? `Converting lead: ${lead.school_name}` : directorGroupId ? "Create a separate school account and Principal login, then link it to the selected Director group." : "Complete each step with the school before creating the account."} />
 
       <ol className="mb-6 flex flex-wrap gap-2" aria-label="Progress">
         {STEPS.map((name, index) => (
@@ -392,11 +432,11 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
             <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">The school can upload its logo from School Settings after its first login.</p>
 
             <div className="border-t border-slate-200 pt-5">
-              <h3 className="mb-3 text-sm font-semibold text-slate-900">School owner login</h3>
+              <h3 className="mb-3 text-sm font-semibold text-slate-900">{directorGroupId ? "Principal login" : "School owner login"}</h3>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Owner name" required><input className={inputClass} value={form.ownerName} onChange={(e) => set("ownerName", e.target.value)} /></Field>
-                <Field label="Owner email" required hint="The owner signs in with this email."><input className={inputClass} type="email" value={form.ownerEmail} onChange={(e) => set("ownerEmail", e.target.value)} /></Field>
-                <Field label="Owner phone"><input className={inputClass} inputMode="tel" value={form.ownerPhone} onChange={(e) => set("ownerPhone", e.target.value)} /></Field>
+                <Field label={directorGroupId ? "Principal name" : "Owner name"} required><input className={inputClass} value={form.ownerName} onChange={(e) => set("ownerName", e.target.value)} /></Field>
+                <Field label={directorGroupId ? "Principal email" : "Owner email"} required hint="This account signs in to the school's own dashboard."><input className={inputClass} type="email" value={form.ownerEmail} onChange={(e) => set("ownerEmail", e.target.value)} /></Field>
+                <Field label={directorGroupId ? "Principal phone" : "Owner phone"}><input className={inputClass} inputMode="tel" value={form.ownerPhone} onChange={(e) => set("ownerPhone", e.target.value)} /></Field>
               </div>
               <div className="mt-4 space-y-2 text-sm">
                 <label className="flex items-center gap-2"><input type="radio" name="loginMode" checked={form.loginMode === "invite"} onChange={() => set("loginMode", "invite")} /> Send an invitation email (recommended)</label>

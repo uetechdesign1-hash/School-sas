@@ -13,13 +13,25 @@ export async function GET(request: NextRequest) {
     const { data } = await supabase.auth.exchangeCodeForSession(code);
 
     if (data.user) {
+      const { data: profile } = await supabase
+        .from("user_profiles")
+        .select("platform_role,is_active")
+        .eq("id", data.user.id)
+        .maybeSingle();
+
+      if (profile?.is_active === true && profile.platform_role === "school_director") {
+        destination = "/director";
+      } else if (profile?.is_active === true && profile.platform_role === "sales_rep") {
+        destination = "/sales";
+      }
+
       const { data: memberships, error } = await supabase
         .from("school_users")
         .select("role")
         .eq("user_id", data.user.id)
         .eq("is_active", true);
 
-      if (
+      if (destination === "/dashboard" &&
         !error &&
         memberships?.some(({ role }) =>
           ["staff", "teacher", "employee"].includes(

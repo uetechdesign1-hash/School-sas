@@ -116,6 +116,15 @@ export default function LoginPage() {
         return;
       }
 
+      if (platformProfile?.platform_role === "school_director") {
+        if (platformProfile.is_active !== true) {
+          await supabase.auth.signOut();
+          throw new Error("Your Director account is inactive. Contact the Super Admin or Sales Team.");
+        }
+        router.replace("/director");
+        return;
+      }
+
       // ==================================================
       // GET SCHOOL ACCOUNT
       // ==================================================

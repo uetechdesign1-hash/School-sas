@@ -5,6 +5,7 @@ const NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/sales", icon: "dashboard", exact: true },
   { label: "My Schools", href: "/sales/schools", icon: "schools", exact: true },
   { label: "Add New School", href: "/sales/schools/new", icon: "addSchool" },
+  { label: "School Branches", href: "/sales/branches", icon: "schools" },
   { label: "Leads", href: "/sales/leads", icon: "leads" },
   { label: "Initial MOUs", href: "/sales/mous/initial", icon: "initialMou" },
   { label: "Final MOUs", href: "/sales/mous/final", icon: "finalMou" },

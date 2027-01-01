@@ -1,0 +1,150 @@
+import { NextResponse } from "next/server";
+import {
+  requireSchoolCreator,
+  SuperAdminAuthError,
+} from "@/lib/auth/super-admin";
+
+export const dynamic = "force-dynamic";
+
+function json(data: unknown, status = 200) {
+  return NextResponse.json(data, { status });
+}
+
+export async function GET(request: Request) {
+  try {
+    const { admin, user, profile } = await requireSchoolCreator(request);
+    let query = admin
+      .from("director_groups")
+      .select("id,name,director_user_id,created_by,created_at,public_token")
+      .order("created_at", { ascending: false });
+    if (profile?.platform_role !== "super_admin") {
+      query = query.eq("created_by", user.id);
+    }
+
+    const { data: groups, error } = await query;
+    if (error) throw error;
+
+    const ids = (groups ?? []).map((group) => group.id);
+    const { data: links, error: linksError } = ids.length
+      ? await admin
+          .from("director_group_schools")
+          .select("group_id,school_id,branch_name")
+          .in("group_id", ids)
+      : { data: [], error: null };
+    if (linksError) throw linksError;
+
+    const schoolIds = [...new Set((links ?? []).map((link) => link.school_id))];
+    const { data: schools, error: schoolsError } = schoolIds.length
+      ? await admin
+          .from("schools")
+          .select("id,name,city,district,state")
+          .in("id", schoolIds)
+      : { data: [], error: null };
+    if (schoolsError) throw schoolsError;
+
+    const schoolById = new Map((schools ?? []).map((school) => [school.id, school]));
+    return json({
+      success: true,
+      groups: (groups ?? []).map((group) => ({
+        ...group,
+        branches: (links ?? [])
+          .filter((link) => link.group_id === group.id)
+          .map((link) => ({
+            ...link,
+            school: schoolById.get(link.school_id) ?? null,
+          })),
+      })),
+    });
+  } catch (error) {
+    if (error instanceof SuperAdminAuthError) {
+      return json({ success: false, error: error.message }, error.status);
+    }
+    console.error("DIRECTOR GROUPS LOOKUP ERROR:", error);
+    return json(
+      { success: false, error: error instanceof Error ? error.message : "Unable to load Director groups." },
+      500,
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  let cleanupCreatedUser: (() => Promise<void>) | null = null;
+  try {
+    const { admin, user } = await requireSchoolCreator(request);
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || new URL(request.url).origin;
+    const body = await request.json().catch(() => ({}));
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const directorName = typeof body.directorName === "string" ? body.directorName.trim() : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+
+    if (!name || !directorName) {
+      return json({ success: false, error: "Group name and Director name are required." }, 400);
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return json({ success: false, error: "Enter a valid Director email address." }, 400);
+    }
+
+    const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+      redirectTo: `${baseUrl}/auth/callback`,
+      data: { full_name: directorName, account_type: "school_director" },
+    });
+    if (inviteError || !invited.user) {
+      return json(
+        { success: false, error: inviteError?.message || "Unable to invite the Director." },
+        409,
+      );
+    }
+    const createdUserId = invited.user.id;
+    cleanupCreatedUser = async () => {
+      const { error: profileError } = await admin.from("user_profiles").delete().eq("id", createdUserId);
+      const { error: legacyProfileError } = await admin.from("profiles").delete().eq("id", createdUserId);
+      const { error: deleteUserError } = await admin.auth.admin.deleteUser(createdUserId);
+      if (profileError) console.error("DIRECTOR PROFILE CLEANUP ERROR:", profileError);
+      if (legacyProfileError) console.error("DIRECTOR LEGACY PROFILE CLEANUP ERROR:", legacyProfileError);
+      if (deleteUserError) throw deleteUserError;
+    };
+
+    const { error: profileError } = await admin.from("user_profiles").upsert(
+      {
+        id: createdUserId,
+        full_name: directorName,
+        email,
+        platform_role: "school_director",
+        is_active: true,
+      },
+      { onConflict: "id" },
+    );
+    if (profileError) throw new Error(`Unable to save the Director profile: ${profileError.message}`);
+
+    const { data: group, error: groupError } = await admin
+      .from("director_groups")
+      .insert({
+        name,
+        director_user_id: createdUserId,
+        created_by: user.id,
+      })
+      .select("id,name,director_user_id,public_token")
+      .single();
+    if (groupError || !group) {
+      throw new Error(groupError?.message || "Unable to create the Director group.");
+    }
+
+    return json({ success: true, group, message: `Director invitation sent to ${email}.` }, 201);
+  } catch (error) {
+    if (cleanupCreatedUser) {
+      try {
+        await cleanupCreatedUser();
+      } catch (cleanupError) {
+        console.error("DIRECTOR ACCOUNT CLEANUP ERROR:", cleanupError);
+      }
+    }
+    if (error instanceof SuperAdminAuthError) {
+      return json({ success: false, error: error.message }, error.status);
+    }
+    console.error("DIRECTOR GROUP CREATE ERROR:", error);
+    return json(
+      { success: false, error: error instanceof Error ? error.message : "Unable to create Director group." },
+      500,
+    );
+  }
+}
