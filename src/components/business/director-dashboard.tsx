@@ -111,6 +111,7 @@ export function DirectorDashboard() {
               <div><dt className="text-slate-500">Online admission</dt><dd className="mt-1 font-semibold text-slate-900">{branch.admission_enabled ? "Enabled" : "Not set up"}</dd></div>
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
+              <Link className={buttonClass("secondary")} href={`/director/schools/${branch.school_id}`}>View branch reports</Link>
               <Link className={buttonClass("secondary")} href={`/director/admissions?school=${branch.school_id}`}>Manage branch admission link</Link>
               {branch.admission_enabled && branch.admission_token ? <Link className={buttonClass("secondary")} href={`/admission-form/${branch.admission_token}`} target="_blank">Open public form</Link> : null}
             </div>

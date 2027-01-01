@@ -34,6 +34,8 @@ Apply `supabase/migrations/20270101090000_director_school_branches.sql` and `sup
 
 Directors sign in through the regular login page and see group-level student, staff, and pending-admission totals. They can generate and enable admission links for their branches. The group admission URL at `/director-admission/<group-token>` shows parents only branches with an enabled form and lets them choose an area/branch before opening its existing school-specific application form.
 
+Apply `supabase/migrations/20270101120000_director_branch_financial_reports.sql` to enable read-only branch reports. Directors can open a linked branch to see daily receipts and payments and academic-year income and expenditure. Daily receipts follow the existing school receipt-history definition; academic-year income follows the school statistics report, so the two measures can differ.
+
 Group and individual MOU generation uses the existing published MOU terms and per-school subscriptions. Deleting a school or Director moves the school data and affected school memberships to the Super Admin Recycle Bin for 30 days; deleting a Director also archives the schools in that Director's group. To enable automatic expiry cleanup, configure `CRON_SECRET` as a server-only Vercel environment variable. The daily Vercel Cron job in `vercel.json` calls the protected purge endpoint and permanently removes expired records and retained admission-upload files.
 
 ## Fee Balance Reconciliation
