@@ -7,7 +7,7 @@ import { CheckCircle2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Badge, Card, ErrorBanner, Field, LoadingBlock, PageHeader, buttonClass, inputClass } from "@/components/business/ui";
 import { callRpc, getErrorMessage, newIdempotencyKey } from "@/lib/business/rpc";
-import { formatInr, planLabel, pricingUnitLabel } from "@/lib/business/format";
+import { formatInr, planLabel } from "@/lib/business/format";
 import { runProvisioningJob } from "@/lib/business/provisioning-client";
 import type { Lead, PlanWithPrice, Quote, SaleResult, SalesRep } from "@/lib/business/types";
 
@@ -111,6 +111,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
   const [directorGroups, setDirectorGroups] = useState<DirectorGroupOption[]>([]);
   const [lead, setLead] = useState<Lead | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [quotedInputs, setQuotedInputs] = useState("");
   const [quoteError, setQuoteError] = useState("");
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
@@ -122,7 +123,11 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
     basePath === "/director" ? "" : search.get("directorGroup") ?? "",
   );
 
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({
+    ...current,
+    [key]: value,
+    ...(key === "studentStrength" && value !== current.studentStrength ? { unitPrice: "" } : {}),
+  }));
 
   const paymentTermsWithSchedule = () => {
     const schedule = form.paymentArrangement === "installments"
@@ -195,6 +200,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
 
   // Server-side price preview. The browser never calculates the contract.
   const students = Number(form.studentStrength);
+  const quoteInputs = JSON.stringify([form.planCode, students, form.unitPrice, form.discount, form.termYears]);
   useEffect(() => {
     if (!form.planCode || !Number.isInteger(students) || students < 1) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -212,7 +218,13 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
           p_term_months: Number(form.termYears || 1) * 12,
         });
         if (!active) return;
+        if (next.pricing_basis !== "student_tier_annual") throw new Error("Annual pricing is not configured yet. Contact the administrator before creating a school.");
         setQuote(next);
+        if (form.unitPrice === "") {
+          setForm((current) => ({ ...current, unitPrice: String(next.default_unit_price) }));
+        } else {
+          setQuotedInputs(quoteInputs);
+        }
         setQuoteError("");
       } catch (caught) {
         if (!active) return;
@@ -224,7 +236,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
       active = false;
       clearTimeout(timer);
     };
-  }, [supabase, form.planCode, form.unitPrice, form.discount, form.termYears, students]);
+  }, [supabase, form.planCode, form.unitPrice, form.discount, form.termYears, students, quoteInputs]);
 
   function choosePlan(code: string) {
     setForm((current) => ({ ...current, planCode: code, unitPrice: "" }));
@@ -247,14 +259,6 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
     if (!response.ok || !body.success) throw new Error(body.error || "Unable to link the school to the Director group.");
   }
 
-  // Prefill the negotiable price with the configured default once it is known.
-  useEffect(() => {
-    if (quote && form.unitPrice === "") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setForm((current) => (current.unitPrice === "" ? { ...current, unitPrice: String(quote.default_unit_price) } : current));
-    }
-  }, [quote, form.unitPrice]);
-
   function validate(index: number): string {
     if (index === 0) {
       if (!form.schoolName.trim()) return "Enter the school name.";
@@ -272,7 +276,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
     if (index === 2 && !form.planCode) return "Select a subscription plan.";
     if (index === 3) {
       if (form.unitPrice === "" || Number(form.unitPrice) < 0) return "Enter the agreed price.";
-      if (!quote) return quoteError || "The price could not be calculated yet.";
+      if (!quote || quotedInputs !== quoteInputs) return quoteError || "The price could not be calculated yet.";
     }
     if (index === 4) {
       if (!form.startDate) return "Select the contract start date.";
@@ -329,6 +333,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
           student_strength: Number(form.studentStrength),
           staff_strength: Number(form.staffStrength),
           plan_code: form.planCode,
+          pricing_basis: "student_tier_annual",
           negotiated_unit_price: Number(form.unitPrice),
           discount_amount: Number(form.discount || 0),
           term_months: Number(form.termYears) * 12,
@@ -422,8 +427,6 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
     );
   }
 
-  const selectedPlan = plans.find((plan) => plan.code === form.planCode);
-
   return (
     <>
       <PageHeader title={directorGroupId ? "Add school branch" : "Add new school"} description={lead ? `Converting lead: ${lead.school_name}` : basePath === "/director" ? "Create a school in your Director group with a separate Principal account and subscription." : directorGroupId ? "Create a separate school account and Principal login, then link it to the selected Director group." : "Complete each step with the school before creating the account."} />
@@ -502,7 +505,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
               >
                 <div className="font-semibold text-slate-900">{planLabel(plan.code)}</div>
                 <div className="mt-1 text-sm text-slate-600">{plan.description}</div>
-                <div className="mt-3"><Badge tone="blue">{pricingUnitLabel(plan.pricing_unit)}</Badge></div>
+                <div className="mt-3"><Badge tone="blue">Annual price by student strength</Badge></div>
               </button>
             ))}
           </div>
@@ -511,14 +514,14 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
         {step === 3 ? (
           <div className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-3">
-              <Field label={`Agreed price (${selectedPlan ? pricingUnitLabel(selectedPlan.pricing_unit) : ""})`} required hint={quote ? `List price ${formatInr(quote.default_unit_price)}` : undefined}>
+              <Field label="Agreed annual price (per school)" required hint={students > 3000 ? "Custom quotation required. Excludes applicable GST." : quote && quotedInputs === quoteInputs ? `List price ${formatInr(quote.default_unit_price)}; excludes applicable GST.` : "Excludes applicable GST."}>
                 <input className={inputClass} type="number" min={0} step="0.01" value={form.unitPrice} onChange={(e) => set("unitPrice", e.target.value)} />
               </Field>
               <Field label="Discount (flat amount)"><input className={inputClass} type="number" min={0} step="0.01" value={form.discount} onChange={(e) => set("discount", e.target.value)} /></Field>
               <Field label="Contract duration (years)"><select className={inputClass} value={form.termYears} onChange={(e) => set("termYears", e.target.value)}>{[1, 2, 3, 4, 5].map((y) => <option key={y} value={y}>{y} year{y > 1 ? "s" : ""}</option>)}</select></Field>
             </div>
             {quoteError ? <ErrorBanner message={quoteError} /> : null}
-            {quote ? <QuoteSummary quote={quote} students={students} /> : null}
+            {quote && quotedInputs === quoteInputs ? <QuoteSummary quote={quote} students={students} /> : null}
           </div>
         ) : null}
 
@@ -611,7 +614,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
                 <div key={name} className="flex justify-between gap-4 border-b border-slate-100 py-1.5"><dt className="text-slate-500">{name}</dt><dd className="text-right font-medium text-slate-900">{value}</dd></div>
               ))}
             </dl>
-            {quote ? <QuoteSummary quote={quote} students={students} /> : null}
+            {quote && quotedInputs === quoteInputs ? <QuoteSummary quote={quote} students={students} /> : null}
             {isAdmin ? (
               <Field label="Owning representative" hint="Leave as company-direct if no representative brought this school.">
                 <select className={inputClass} value={form.representativeId} onChange={(e) => set("representativeId", e.target.value)} disabled={Boolean(lead)}>
@@ -645,6 +648,7 @@ function QuoteSummary({ quote, students }: { quote: Quote; students: number }) {
       </div>
       {quote.discount_amount > 0 ? <div className="text-blue-900">Discount: − {formatInr(quote.discount_amount)}</div> : null}
       <div className="mt-1 text-lg font-bold text-blue-900">Total contract amount: {formatInr(quote.total_amount)}</div>
+      <div className="mt-1 text-xs text-blue-900">Excludes applicable GST.</div>
       {quote.price_outside_recommended_range ? (
         <div className="mt-2 text-xs text-amber-800">This price is outside the recommended range ({formatInr(quote.recommended_min_price)} - {formatInr(quote.recommended_max_price)}). It is allowed and will be flagged for review.</div>
       ) : null}

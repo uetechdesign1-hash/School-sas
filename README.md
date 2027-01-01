@@ -38,6 +38,10 @@ Apply `supabase/migrations/20270101120000_director_branch_financial_reports.sql`
 
 Group and individual MOU generation uses the existing published MOU terms and per-school subscriptions. Deleting a school or Director moves the school data and affected school memberships to the Super Admin Recycle Bin for 30 days; deleting a Director also archives the schools in that Director's group. To enable automatic expiry cleanup, configure `CRON_SECRET` as a server-only Vercel environment variable. The daily Vercel Cron job in `vercel.json` calls the protected purge endpoint and permanently removes expired records and retained admission-upload files.
 
+## Annual pricing for new schools
+
+Apply `supabase/migrations/20270101140000_new_school_annual_tier_pricing.sql` before deploying the matching application. Older school-creation clients must refresh after the migration; the new client refuses to create schools until it is applied. New agreements use a negotiated annual school price selected by student strength, excluding applicable GST. Above 3,000 students requires a custom quotation. Confirming student strength retains the agreed annual price; existing agreements retain their original pricing basis. Plans 3 and 4 are advertised as forthcoming and cannot yet be purchased. The legacy price editor no longer controls new-school pricing; tier changes require a database migration.
+
 ## Fee Balance Reconciliation
 
 Apply `supabase/migrations/20261216110000_reconcile_fee_bill_balances_with_receipts.sql` to reconcile existing bill paid and pending balances against recorded fee receipts. Fee summaries and reports use receipt totals when present and bill paid totals only when no receipt records exist.
