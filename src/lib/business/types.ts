@@ -310,6 +310,7 @@ export type PlanPrice = {
 };
 
 export type Quote = {
+  pricing_basis?: string;
   plan_id: string;
   plan_code: string;
   plan_name: string;

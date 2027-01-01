@@ -23,6 +23,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { ClientSchoolsCarousel } from "@/components/dashboard/client-schools-carousel";
+import { AnnualPricing } from "@/components/business/annual-pricing";
 
 const features = [
   {
@@ -230,6 +231,7 @@ export default function HomePage() {
 
           {/* Desktop Navigation */}
           <nav className="hidden items-center gap-8 md:flex">
+            <a href="#pricing" className="text-sm font-medium text-slate-600 transition hover:text-slate-950">Pricing</a>
             <a
               href="#features"
               className="text-sm font-medium text-slate-600 transition hover:text-slate-950"
@@ -302,6 +304,7 @@ export default function HomePage() {
         {mobileMenuOpen && (
           <div className="border-t border-slate-200 bg-white px-5 py-5 md:hidden">
             <nav className="flex flex-col gap-2">
+              <a href="#pricing" onClick={closeMobileMenu} className="rounded-xl px-4 py-3 text-sm font-medium text-slate-700 hover:bg-slate-50">Pricing</a>
               <a
                 href="#features"
                 onClick={closeMobileMenu}
@@ -753,6 +756,8 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <AnnualPricing />
 
       {/* Contact / CTA */}
       <section id="contact" className="scroll-mt-24 px-5 pb-20 sm:px-6 lg:px-8">
