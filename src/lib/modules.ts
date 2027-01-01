@@ -11,6 +11,12 @@ export const SCHOOL_MODULES = [
     description:
       "Staff records and logins, staff attendance, salary, payroll processing and payslips.",
   },
+  {
+    code: "parent_portal",
+    label: "Plan 3 — Parent App & Teaching",
+    description:
+      "Parent communication app, class teacher assignments, student attendance, homework, marks, and parent messaging.",
+  },
 ] as const;
 
 export type SchoolModule = (typeof SCHOOL_MODULES)[number]["code"];
@@ -76,6 +82,7 @@ export function requiredModulesForPath(
   pathname: string,
   searchParams: URLSearchParams = new URLSearchParams(),
 ): SchoolModule[] {
+  if (isUnder(pathname, "/parent")) return ["parent_portal"];
 
   // The payment screen contains both fee and salary workflows.
   if (pathname === "/accounting/payment") {

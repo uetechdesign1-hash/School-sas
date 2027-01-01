@@ -1,0 +1,93 @@
+import { redirect } from "next/navigation";
+import { getParentSessionAccess } from "@/lib/parent/server";
+
+const features = ["Attendance", "Homework", "Marks", "Circulars", "Fee Reminders", "Messages"];
+
+export default async function ParentDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ school?: string | string[]; child?: string | string[] }>;
+}) {
+  const access = await getParentSessionAccess();
+  if (!access) redirect("/login");
+
+  const { school, child } = await searchParams;
+  if ((school !== undefined && typeof school !== "string") ||
+      (child !== undefined && typeof child !== "string")) {
+    redirect("/parent/dashboard");
+  }
+  const selectedSchool = school
+    ? access.schools.find((item) => item.id === school)
+    : access.schools[0];
+  if (!selectedSchool) redirect("/parent/dashboard");
+  if (access.account.must_change_password) {
+    redirect(`/parent/change-password?school=${encodeURIComponent(selectedSchool.id)}`);
+  }
+
+  const students = access.students.filter((student) => student.school_id === selectedSchool.id);
+  const selectedStudent = child ? students.find((student) => student.id === child) : students[0];
+  if (!selectedStudent) {
+    redirect(`/parent/dashboard?school=${encodeURIComponent(selectedSchool.id)}`);
+  }
+  const [classes, sections] = await Promise.all([
+    selectedStudent.class_id
+      ? access.admin.from("classes").select("id,school_id,name").eq("id", selectedStudent.class_id).eq("school_id", selectedSchool.id)
+      : Promise.resolve({ data: [], error: null }),
+    selectedStudent.section_id
+      ? access.admin.from("sections").select("id,school_id,name").eq("id", selectedStudent.section_id).eq("school_id", selectedSchool.id)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (classes.error) throw classes.error;
+  if (sections.error) throw sections.error;
+
+  const studentName = (student: typeof selectedStudent) =>
+    [student.first_name, student.middle_name, student.last_name].filter(Boolean).join(" ");
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-10">
+      <h1 className="text-3xl font-bold text-slate-900">Parent Dashboard</h1>
+      <p className="mt-2 text-slate-600">Your linked students and school updates.</p>
+      {(access.schools.length > 1 || students.length > 1) && (
+        <div className="mt-6 flex flex-wrap gap-4">
+          {access.schools.length > 1 && (
+            <form action="/parent/dashboard" className="flex items-end gap-2">
+              <label className="text-sm font-medium text-slate-700">
+                School
+                <select name="school" defaultValue={selectedSchool.id} className="mt-1 block rounded-lg border border-slate-300 bg-white p-2">
+                  {access.schools.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>
+              <button className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">View school</button>
+            </form>
+          )}
+          {students.length > 1 && (
+            <form action="/parent/dashboard" className="flex items-end gap-2">
+              <input type="hidden" name="school" value={selectedSchool.id} />
+              <label className="text-sm font-medium text-slate-700">
+                Child
+                <select name="child" defaultValue={selectedStudent.id} className="mt-1 block rounded-lg border border-slate-300 bg-white p-2">
+                  {students.map((student) => <option key={student.id} value={student.id}>{studentName(student)}</option>)}
+                </select>
+              </label>
+              <button className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">View child</button>
+            </form>
+          )}
+        </div>
+      )}
+      <section className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-slate-900">{studentName(selectedStudent)}</h2>
+        <p className="mt-1 text-sm text-slate-600">{selectedSchool.name}</p>
+        <p className="mt-3 text-sm text-slate-600">Class: {classes.data?.[0]?.name || "—"} · Section: {sections.data?.[0]?.name || "—"}</p>
+        <p className="mt-1 text-sm text-slate-600">Admission number: {selectedStudent.admission_no || "—"}</p>
+      </section>
+      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {features.map((feature) => (
+          <section key={feature} className="rounded-2xl border border-slate-200 bg-white p-6">
+            <h2 className="font-semibold text-slate-900">{feature}</h2>
+            <p className="mt-2 text-sm text-slate-500">Coming soon</p>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}

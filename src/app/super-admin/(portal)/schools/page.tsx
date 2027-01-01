@@ -89,11 +89,13 @@ const emptyForm: FormData = {
 const MODULE_COLORS: Record<ModuleCode, string> = {
   fees: "bg-blue-100 text-blue-700",
   payroll: "bg-emerald-100 text-emerald-700",
+  parent_portal: "bg-indigo-100 text-indigo-700",
 };
 
 const MODULE_DESCRIPTIONS: Record<ModuleCode, string> = {
   fees: "Manage student fees and payments.",
   payroll: "Manage staff attendance and payroll.",
+  parent_portal: "Parent communication and teaching features.",
 };
 
 export default function SuperAdminPage() {

@@ -1,5 +1,5 @@
 export function parseSchoolModules(value: unknown): string[] | null {
-  const allowed = ["fees", "payroll"];
+  const allowed = ["fees", "payroll", "parent_portal"];
   if (
     !Array.isArray(value) ||
     value.length === 0 ||

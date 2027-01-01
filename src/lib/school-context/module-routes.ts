@@ -5,6 +5,7 @@ function isWithin(pathname: string, prefix: string) {
 }
 
 export function moduleForRoute(pathname: string): ModuleCode | null {
+  if (isWithin(pathname, "/parent")) return "parent_portal";
   if (
     isWithin(pathname, "/dashboard/fees") ||
     isWithin(pathname, "/dashboard/expenses") ||

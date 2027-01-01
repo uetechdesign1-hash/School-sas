@@ -88,6 +88,7 @@ export const config = {
   matcher: [
     "/dashboard/:path*",
     "/accounting/:path*",
+    "/parent/:path*",
     "/sales/:path*",
     "/sales",
     "/super-admin/:path*",

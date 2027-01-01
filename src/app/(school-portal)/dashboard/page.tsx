@@ -69,6 +69,7 @@ type QuickActionProps = {
 const MODULE_NAMES: Record<ModuleCode, string> = {
   fees: "Fees",
   payroll: "Payroll",
+  parent_portal: "Parent Portal",
 };
 
 /*

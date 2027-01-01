@@ -18,6 +18,7 @@ import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 
 type LoginMode = "staff" | "parent";
+type ParentSchool = { id: string; name: string };
 
 export default function LoginPage() {
   const router = useRouter();
@@ -32,6 +33,8 @@ export default function LoginPage() {
   // Parent (Plan 3) state
   const [mobile, setMobile] = useState("");
   const [parentPassword, setParentPassword] = useState("");
+  const [parentSchools, setParentSchools] = useState<ParentSchool[]>([]);
+  const [parentSchoolId, setParentSchoolId] = useState("");
 
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -236,27 +239,54 @@ export default function LoginPage() {
         body: JSON.stringify({
           mobile: cleanMobile,
           password: parentPassword,
+          ...(parentSchoolId ? { schoolId: parentSchoolId } : {}),
         }),
       });
 
-      const payload = await res.json();
+      const payload: unknown = await res.json();
+      if (!payload || typeof payload !== "object") {
+        throw new Error("Unable to process the sign-in response.");
+      }
+      const result = payload as Record<string, unknown>;
 
       if (!res.ok) {
+        if (res.status === 403) {
+          setParentSchools([]);
+          setParentSchoolId("");
+        }
         throw new Error(
-          payload?.error ||
+          (typeof result.error === "string" && result.error) ||
             "Unable to sign in. Please verify your mobile number and password."
         );
       }
 
-      if (payload?.mustChangePassword) {
-        router.replace("/parent/change-password");
+      if (result.requiresSchoolSelection === true) {
+        const schools = Array.isArray(result.schools)
+          ? result.schools.filter((school): school is ParentSchool =>
+              school !== null &&
+              typeof school === "object" &&
+              typeof school.id === "string" &&
+              typeof school.name === "string"
+            )
+          : [];
+        if (schools.length < 2) throw new Error("Unable to load your schools.");
+        setParentSchools(schools);
+        setParentSchoolId("");
         return;
       }
 
-      router.replace("/parent/dashboard");
-    } catch (err: any) {
+      if (result.ok !== true || typeof result.mustChangePassword !== "boolean") {
+        throw new Error("Unable to process the sign-in response.");
+      }
+      const selectedSchool = parentSchoolId
+        ? `?school=${encodeURIComponent(parentSchoolId)}`
+        : "";
+      router.replace(
+        `${result.mustChangePassword ? "/parent/change-password" : "/parent/dashboard"}${selectedSchool}`
+      );
+    } catch (err: unknown) {
       console.error("PARENT LOGIN ERROR:", err);
-      setError(err?.message || "Unable to login as parent.");
+      setError(err instanceof Error ? err.message : "Unable to login as parent.");
     } finally {
       setLoading(false);
     }
@@ -267,6 +297,8 @@ export default function LoginPage() {
     setError("");
     setReasonDismissed(true);
     setShowPassword(false);
+    setParentSchools([]);
+    setParentSchoolId("");
   };
 
   return (
@@ -475,9 +507,11 @@ export default function LoginPage() {
                         inputMode="numeric"
                         maxLength={10}
                         value={mobile}
-                        onChange={(event) =>
-                          setMobile(event.target.value.replace(/\D/g, ""))
-                        }
+                        onChange={(event) => {
+                          setMobile(event.target.value.replace(/\D/g, ""));
+                          setParentSchools([]);
+                          setParentSchoolId("");
+                        }}
                         placeholder="Enter 10-digit mobile number"
                         autoComplete="tel"
                         disabled={loading}
@@ -496,9 +530,11 @@ export default function LoginPage() {
                       <input
                         type={showPassword ? "text" : "password"}
                         value={parentPassword}
-                        onChange={(event) =>
-                          setParentPassword(event.target.value)
-                        }
+                        onChange={(event) => {
+                          setParentPassword(event.target.value);
+                          setParentSchools([]);
+                          setParentSchoolId("");
+                        }}
                         placeholder="Enter password from class teacher"
                         autoComplete="current-password"
                         disabled={loading}
@@ -519,6 +555,26 @@ export default function LoginPage() {
                     </div>
                   </div>
 
+                  {parentSchools.length > 0 && (
+                    <div>
+                      <label htmlFor="parent-school" className="mb-2 block text-sm font-semibold text-slate-700">
+                        Select school
+                      </label>
+                      <select
+                        id="parent-school"
+                        value={parentSchoolId}
+                        onChange={(event) => setParentSchoolId(event.target.value)}
+                        disabled={loading}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+                      >
+                        <option value="">Choose a school</option>
+                        {parentSchools.map((school) => (
+                          <option key={school.id} value={school.id}>{school.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   {error && (
                     <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-5 text-red-700">
                       {error}
@@ -527,7 +583,7 @@ export default function LoginPage() {
 
                   <button
                     type="submit"
-                    disabled={loading || mobile.length !== 10 || !parentPassword}
+                    disabled={loading || mobile.length !== 10 || !parentPassword || (parentSchools.length > 0 && !parentSchoolId)}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/40 transition hover:from-blue-700 hover:via-indigo-700 hover:to-purple-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {loading ? (

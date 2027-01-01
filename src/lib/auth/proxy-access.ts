@@ -4,7 +4,8 @@ export function getAnonymousRedirectPath(
 ): "/login" | "/super-admin/login" | null {
   if (isAuthenticated) return null;
 
-  if (pathname.startsWith("/dashboard") || pathname.startsWith("/accounting")) {
+  if (pathname.startsWith("/dashboard") || pathname.startsWith("/accounting") ||
+      pathname === "/parent" || pathname.startsWith("/parent/")) {
     return "/login";
   }
 
