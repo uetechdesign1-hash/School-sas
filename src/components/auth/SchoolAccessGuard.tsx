@@ -68,11 +68,15 @@ export default function SchoolAccessGuard({
         }
 
         // Check platform role.
-        const { data: profile } = await supabase
+        const { data: profile, error: profileError } = await supabase
           .from("user_profiles")
           .select("platform_role, is_active")
           .eq("id", user.id)
           .maybeSingle();
+
+        if (profileError) {
+          throw new Error(`Unable to verify platform access: ${profileError.message}`);
+        }
 
         // Super Admin can access the platform regardless of school expiry.
         if (profile?.platform_role === "super_admin") {
@@ -82,6 +86,28 @@ export default function SchoolAccessGuard({
             setChecking(false);
           }
 
+          return;
+        }
+
+        // Directors do not need a school membership; the server layout
+        // separately verifies their active account and assigned group.
+        if (profile?.platform_role === "school_director") {
+          if (profile.is_active !== true) {
+            if (!cancelled) {
+              setAllowed(false);
+              setChecking(false);
+              await supabase.auth.signOut();
+              router.replace("/login");
+            }
+          } else if (pathname === "/director" || pathname.startsWith("/director/")) {
+            if (!cancelled) {
+              setAllowed(true);
+              setChecking(false);
+            }
+          } else if (!cancelled) {
+            setAllowed(false);
+            router.replace("/director");
+          }
           return;
         }
 

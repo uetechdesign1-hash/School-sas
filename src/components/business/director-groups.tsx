@@ -19,7 +19,7 @@ type DirectorGroup = {
   name: string;
   public_token: string;
   director_user_id: string | null;
-  director: { id: string; full_name: string | null; email: string | null; is_active: boolean } | null;
+  director: { id: string; full_name: string | null; email: string | null; phone: string | null; is_active: boolean } | null;
   branches: Branch[];
 };
 
@@ -29,6 +29,9 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
   const [name, setName] = useState("");
   const [directorName, setDirectorName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -69,6 +72,10 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
 
   async function createGroup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (password !== confirmPassword) {
+      setError("The Director passwords do not match.");
+      return;
+    }
     try {
       setSaving(true);
       setError("");
@@ -83,14 +90,16 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
           Authorization: `Bearer ${session.access_token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name, directorName, email }),
+        body: JSON.stringify({ name, directorName, email, phone, password }),
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.error || "Unable to create the Director account.");
       setName("");
       setDirectorName("");
       setEmail("");
-      setCredentials(result.credentials as DirectorCredentials);
+      setPhone("");
+      setPassword("");
+      setConfirmPassword("");
       setNotice(result.message);
       await loadGroups();
     } catch (caught) {
@@ -230,14 +239,17 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
       <PageHeader title="School branches" description="Create a Director account, then add school branches with their own Principal accounts and school records." />
       <ErrorBanner message={error} />
       {notice ? <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p> : null}
-      <Card title="Create a Director">
+      {isAdmin ? <Card title="Create a Director">
         <form className="grid gap-4 sm:grid-cols-2" onSubmit={createGroup}>
           <Field label="School group name" required><input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} required /></Field>
           <Field label="Director name" required><input className={inputClass} value={directorName} onChange={(event) => setDirectorName(event.target.value)} required /></Field>
           <Field label="Director email" required hint="Creates an active login immediately; no invitation email is sent."><input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></Field>
+          <Field label="Director mobile number" required><input className={inputClass} type="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} required /></Field>
+          <Field label="Director password" required hint="At least 8 characters. Share it securely with the Director."><input className={inputClass} type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required /></Field>
+          <Field label="Confirm Director password" required><input className={inputClass} type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></Field>
           <div className="flex items-end"><button className={buttonClass()} type="submit" disabled={saving}>{saving ? "Creating..." : <><Plus className="mr-2 inline h-4 w-4" />Create Director account</>}</button></div>
         </form>
-      </Card>
+      </Card> : null}
       {credentials ? (
         <Card className="mt-4" title="Director login — save these credentials">
           <p className="mb-3 text-sm text-amber-800">The temporary password is shown only once here and is not stored in the database. Share it securely with the Director.</p>
@@ -278,6 +290,7 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
               <div>
                 <p className="text-sm text-slate-600">{group.branches.length} linked school branch{group.branches.length === 1 ? "" : "es"}</p>
                 {group.director ? <p className="mt-1 text-xs text-slate-500">Director: {group.director.full_name || group.director.email || "Account"}{group.director.email ? ` · ${group.director.email}` : ""}</p> : null}
+                {group.director?.phone ? <p className="mt-1 text-xs text-slate-500">Mobile: {group.director.phone}</p> : null}
               </div>
               <div className="flex flex-wrap gap-2">
                 <Link className={buttonClass()} href={`${basePath}/schools/new?directorGroup=${group.id}`}>

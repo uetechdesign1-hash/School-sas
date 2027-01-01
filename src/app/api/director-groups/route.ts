@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   requireSchoolCreator,
@@ -30,7 +29,7 @@ export async function GET(request: Request) {
 
     const directorIds = [...new Set((groups ?? []).flatMap((group) => group.director_user_id ? [group.director_user_id] : []))];
     const { data: directors, error: directorsError } = directorIds.length
-      ? await admin.from("user_profiles").select("id,full_name,email,is_active").in("id", directorIds)
+      ? await admin.from("user_profiles").select("id,full_name,email,phone,is_active").in("id", directorIds)
       : { data: [], error: null };
     if (directorsError) throw directorsError;
 
@@ -103,6 +102,8 @@ export async function POST(request: Request) {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const directorName = typeof body.directorName === "string" ? body.directorName.trim() : "";
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const phone = typeof body.phone === "string" ? body.phone.trim() : "";
+    const password = typeof body.password === "string" ? body.password : "";
 
     if (!name || !directorName) {
       return json({ success: false, error: "Group name and Director name are required." }, 400);
@@ -110,11 +111,16 @@ export async function POST(request: Request) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return json({ success: false, error: "Enter a valid Director email address." }, 400);
     }
+    if (!/^\+?[\d ()-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ""))) {
+      return json({ success: false, error: "Enter a valid Director mobile number (7 to 15 digits)." }, 400);
+    }
+    if (password.length < 8) {
+      return json({ success: false, error: "The Director password must contain at least 8 characters." }, 400);
+    }
 
-    const temporaryPassword = randomBytes(18).toString("base64url");
     const { data: created, error: createError } = await admin.auth.admin.createUser({
       email,
-      password: temporaryPassword,
+      password,
       email_confirm: true,
       user_metadata: { full_name: directorName, account_type: "school_director" },
     });
@@ -139,6 +145,7 @@ export async function POST(request: Request) {
         id: createdUserId,
         full_name: directorName,
         email,
+        phone,
         platform_role: "school_director",
         is_active: true,
       },
@@ -162,8 +169,7 @@ export async function POST(request: Request) {
     return json({
       success: true,
       group,
-      credentials: { email, temporaryPassword },
-      message: `Director account created. Share the temporary password with ${directorName}.`,
+      message: `Director account created. Share the login details securely with ${directorName}.`,
     }, 201);
   } catch (error) {
     if (cleanupCreatedUser) {

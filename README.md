@@ -30,7 +30,7 @@ Optional medical information is stored separately and is accessible only to acti
 
 ## Director-managed school branches
 
-Apply `supabase/migrations/20270101090000_director_school_branches.sql` and `supabase/migrations/20270101100000_groups_mous_recycle_bin.sql` before using group management. Super Admins and Sales Representatives can create Director accounts from **School Branches** and assign schools to a group. Directors can create schools in their own group; each school remains a separate tenant with its own subscription and Principal login. Directors' schools are company-direct until Super Admin assigns Sales ownership.
+Apply `supabase/migrations/20270101090000_director_school_branches.sql` and `supabase/migrations/20270101100000_groups_mous_recycle_bin.sql` before using group management. Super Admins can create Director accounts from **School Branches**, setting the Director's mobile number and password. Super Admins and Sales Representatives can assign their permitted schools to a group. Directors can create schools in their own group; each school remains a separate tenant with its own subscription and Principal login. Directors' schools are company-direct until Super Admin assigns Sales ownership.
 
 Directors sign in through the regular login page and see group-level student, staff, and pending-admission totals. They can generate and enable admission links for their branches. The group admission URL at `/director-admission/<group-token>` shows parents only branches with an enabled form and lets them choose an area/branch before opening its existing school-specific application form.
 
