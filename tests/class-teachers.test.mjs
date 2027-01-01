@@ -56,8 +56,12 @@ function fixture() {
     eq(key, value) { this.filters.push((row) => row[key] === value); return this; }
     is(key, value) { this.filters.push((row) => (row[key] ?? null) === value); return this; }
     order() { return this; }
-    range() { return this; }
-    result() { return { data: tables[this.name].filter((row) => this.filters.every((filter) => filter(row))), error: null }; }
+    range(from, to) { this.bounds = [from, to]; return this; }
+    result() {
+      let data = tables[this.name].filter((row) => this.filters.every((filter) => filter(row)));
+      if (this.bounds) data = data.slice(this.bounds[0], this.bounds[1] + 1);
+      return { data, error: null };
+    }
     async maybeSingle() { const result = this.result(); return { ...result, data: result.data[0] ?? null }; }
     then(resolve, reject) { return Promise.resolve(this.result()).then(resolve, reject); }
   }
@@ -107,9 +111,47 @@ test("passes optimistic handover details to the service-only database function",
     p_section_id: section, p_staff_id: teacher, p_expected_assignment_id: assignment, p_reason: "Handover",
   } });
   state.rpcError = { code: "40001", message: "Assignment changed. Reload and try again." };
-  assert.equal((await POST(request())).status, 409);
+  const conflict = await POST(request());
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), { code: "40001", error: "Assignment changed. Reload the latest assignments and try again." });
+  state.rpcError = { code: "23505", message: "duplicate key database details" };
+  const overlap = await POST(request());
+  assert.equal(overlap.status, 409);
+  assert.deepEqual(await overlap.json(), { code: "23505", error: "Assignment conflicts with another assignment. Reload the latest assignments and review the class." });
   state.rpcError = { code: "22023", message: "Section not found in this class." };
   assert.equal((await POST(request())).status, 400);
+});
+
+test("reason is optional, bounded and forwarded as null when omitted", async () => {
+  const state = fixture();
+  for (const reason of [undefined, null, "", "a".repeat(500)]) {
+    assert.equal((await POST(request({ reason }))).status, 200);
+    assert.equal(state.calls.at(-1).args.p_reason, reason ?? null);
+  }
+  for (const reason of [1, {}, "a".repeat(501)]) {
+    assert.equal((await POST(request({ reason }))).status, 400);
+  }
+  assert.equal(state.calls.length, 4);
+});
+
+test("admin gets only active staff and staff reads all pages of own active assignments", async () => {
+  const state = fixture();
+  state.tables.staff.push({ id: "inactive", school_id: school, status: "resigned" });
+  for (let index = 0; index < 1001; index++) {
+    state.tables.staff.push({ id: `staff-${index}`, school_id: school, status: "active" });
+  }
+  state.tables.class_teacher_assignments = Array.from({ length: 1002 }, (_, index) => ({
+    id: `assignment-${index}`, school_id: school, academic_year_id: year, class_id: classId,
+    section_id: section, staff_id: teacher, unassigned_at: null,
+  }));
+  let response = await GET(new Request(`https://example.test/api/admin/class-teachers?schoolId=${school}`));
+  const adminData = await response.json();
+  assert.equal(adminData.staff.length, 1002);
+  assert.ok(adminData.staff.every((row) => row.status === "active"));
+  assert.equal(adminData.assignments.length, 1002);
+  state.tables.school_users[0].role = "staff";
+  response = await GET(new Request(`https://example.test/api/admin/class-teachers?schoolId=${school}&mine=1`));
+  assert.equal((await response.json()).assignments.length, 1002);
 });
 
 test("staff can request only their own active assignments", async () => {

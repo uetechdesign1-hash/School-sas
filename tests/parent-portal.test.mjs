@@ -25,6 +25,9 @@ registerHooks({
     if (specifier === "@/components/teacher/assignment-updates") return {
       url: fakeModule("export function ParentAssignmentUpdates() { return null; }"), shortCircuit: true,
     };
+    if (specifier === "@/components/parent/message-teacher") return {
+      url: fakeModule("export function MessageTeacher() { return null; }"), shortCircuit: true,
+    };
     if (specifier === "./eligibility" && context.parentURL.endsWith("/parent/server.ts")) {
       return nextResolve(new URL("../src/lib/parent/eligibility.ts", import.meta.url).href, context);
     }
@@ -83,6 +86,8 @@ function fixture() {
       { school_id: "eligible", status: "active", started_on: "2000-01-01", expires_on: today },
       { school_id: "expired", status: "active", started_on: "2000-01-01", expires_on: today },
     ],
+    plan3_teaching_records: [],
+    plan3_publications: [],
   };
   let savedSession = null;
   let validPassword = true;
@@ -99,10 +104,13 @@ function fixture() {
     eq(key, value) { this.filters.push((row) => row[key] === value); return this; }
     is(key, value) { this.filters.push((row) => (row[key] ?? null) === value); return this; }
     in(key, values) { this.filters.push((row) => values.includes(row[key])); return this; }
+    order() { return this; }
+    range(from, to) { this.bounds = [from, to]; return this; }
     result() {
       if (this.name === failTable) return { data: null, error: new Error("database unavailable") };
       if (this.values && failFlagUpdate) return { data: null, error: new Error("update unavailable") };
-      const rows = tables[this.name].filter((row) => this.filters.every((filter) => filter(row)));
+      let rows = tables[this.name].filter((row) => this.filters.every((filter) => filter(row)));
+      if (this.bounds) rows = rows.slice(this.bounds[0], this.bounds[1] + 1);
       if (this.values) rows.forEach((row) => Object.assign(row, this.values));
       return { data: rows, error: null };
     }
@@ -382,4 +390,35 @@ test("parent dashboard shows the currently assigned teacher for its linked child
   assert.match(renderToStaticMarkup(await dashboard()), /Class teacher: Priya Shah/);
   state.tables.class_teacher_assignments[0].unassigned_at = "2027-01-01";
   assert.match(renderToStaticMarkup(await dashboard()), /Class teacher: Not assigned/);
+});
+
+test("dashboard shows only published records for the selected linked student and their class", async () => {
+  const state = fixture();
+  state.tables.parent_accounts[0].must_change_password = false;
+  Object.assign(state.tables.students[0], { academic_year_id: "year", class_id: "class", section_id: "section" });
+  state.tables.academic_years = [{ id: "year", school_id: "eligible", is_current: true }];
+  state.tables.classes = [{ id: "class", school_id: "eligible", name: "Class 1" }];
+  state.tables.sections = [{ id: "section", school_id: "eligible", name: "A" }];
+  state.tables.class_teacher_assignments = [];
+  const common = { school_id: "eligible", academic_year_id: "year", class_id: "class", section_id: "section", record_date: "2027-01-01", body: "" };
+  state.tables.plan3_teaching_records = [
+    { ...common, id: "own", student_id: "one", kind: "marks", title: "Own marks", published: true, marks_obtained: 8, marks_max: 10 },
+    { ...common, id: "draft", student_id: "one", kind: "marks", title: "Draft marks", published: false },
+    { ...common, id: "other", student_id: "three", kind: "message", title: "Other child secret", published: true },
+    { ...common, id: "homework", student_id: null, kind: "homework", title: "Class homework", published: true },
+    { ...common, id: "other-section", section_id: "other", student_id: null, kind: "homework", title: "Other section homework", published: true },
+    { ...common, id: "plan", student_id: null, kind: "lesson_plan", title: "Private lesson plan", published: true },
+  ];
+  state.tables.plan3_publications = [
+    { id: "circular", school_id: "eligible", student_id: null, kind: "circular", title: "School circular", published: true, record_date: "2027-01-01" },
+    { id: "own-progress", school_id: "eligible", student_id: "one", kind: "progress", title: "Own progress", published: true, record_date: "2027-01-01" },
+    { id: "other-fee", school_id: "eligible", student_id: "three", kind: "fee_reminder", title: "Other fee secret", published: true, record_date: "2027-01-01" },
+    { id: "draft-event", school_id: "eligible", student_id: null, kind: "event", title: "Draft event", published: false, record_date: "2027-01-01" },
+    { id: "other-school", school_id: "expired", student_id: null, kind: "circular", title: "Other school circular", published: true, record_date: "2027-01-01" },
+  ];
+  const html = renderToStaticMarkup(await dashboard({ child: "one" }));
+  for (const visible of ["Own marks", "Class homework", "School circular", "Own progress", "8/10"]) assert.match(html, new RegExp(visible));
+  for (const hidden of ["Draft marks", "Other child secret", "Other section homework", "Private lesson plan", "Other fee secret", "Draft event", "Other school circular"]) {
+    assert.doesNotMatch(html, new RegExp(hidden));
+  }
 });

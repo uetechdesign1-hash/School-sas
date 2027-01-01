@@ -67,10 +67,10 @@ export async function GET(request: Request) {
         .eq("school_id", schoolId).eq("is_current", true).maybeSingle();
       if (yearError) throw yearError;
       if (!year) return json({ assignments: [] });
-      const { data, error } = await admin.from("class_teacher_assignments")
+      const { data, error } = await pagedRead((from, to) => admin.from("class_teacher_assignments")
         .select("id,class_id,section_id,class_name,section_name")
         .eq("school_id", schoolId).eq("academic_year_id", year.id)
-        .eq("staff_id", staff.id).is("unassigned_at", null);
+        .eq("staff_id", staff.id).is("unassigned_at", null).order("id").range(from, to));
       if (error) throw error;
       return json({ year, assignments: data ?? [] });
     }
@@ -79,7 +79,7 @@ export async function GET(request: Request) {
       pagedRead((from, to) => admin.from("academic_years").select("id,name,is_current,archived_at").eq("school_id", schoolId).order("id").range(from, to)),
       pagedRead((from, to) => admin.from("classes").select("id,name").eq("school_id", schoolId).order("id").range(from, to)),
       pagedRead((from, to) => admin.from("sections").select("id,class_id,name").eq("school_id", schoolId).order("id").range(from, to)),
-      pagedRead((from, to) => admin.from("staff").select("id,first_name,middle_name,last_name,status").eq("school_id", schoolId).order("id").range(from, to)),
+      pagedRead((from, to) => admin.from("staff").select("id,first_name,middle_name,last_name,status").eq("school_id", schoolId).eq("status", "active").order("id").range(from, to)),
       pagedRead((from, to) => admin.from("class_teacher_assignments").select("id,academic_year_id,class_id,section_id,staff_id,academic_year_name,class_name,section_name,staff_name,assigned_by,assigned_at,unassigned_by,unassigned_at,unassignment_reason").eq("school_id", schoolId).order("assigned_at", { ascending: false }).order("id").range(from, to)),
     ]);
     for (const result of [years, classes, sections, staff, assignments]) if (result.error) throw result.error;
@@ -108,19 +108,20 @@ export async function POST(request: Request) {
       (sectionId !== null && (typeof sectionId !== "string" || !uuid.test(sectionId))) ||
       (staffId !== null && (typeof staffId !== "string" || !uuid.test(staffId))) ||
       (expectedAssignmentId !== null && (typeof expectedAssignmentId !== "string" || !uuid.test(expectedAssignmentId))) ||
-      typeof reason !== "string" || reason.length > 500) {
+      (reason != null && (typeof reason !== "string" || reason.length > 500))) {
     return json({ error: "Provide valid assignment details." }, 400);
   }
   try {
     const { admin, actorId } = await authorize(schoolId, "admin");
     const { data, error } = await admin.rpc("set_class_teacher_assignment", {
       p_actor_id: actorId, p_school_id: schoolId, p_year_id: yearId, p_class_id: classId,
-      p_section_id: sectionId, p_staff_id: staffId, p_expected_assignment_id: expectedAssignmentId, p_reason: reason,
+      p_section_id: sectionId, p_staff_id: staffId, p_expected_assignment_id: expectedAssignmentId, p_reason: reason ?? null,
     });
     if (error) {
       if (error.code === "42501") return json({ error: error.message }, 403);
       if (error.code === "22023") return json({ error: error.message }, 400);
-      if (error.code === "40001" || error.code === "23505") return json({ error: error.message }, 409);
+      if (error.code === "40001") return json({ code: error.code, error: "Assignment changed. Reload the latest assignments and try again." }, 409);
+      if (error.code === "23505") return json({ code: error.code, error: "Assignment conflicts with another assignment. Reload the latest assignments and review the class." }, 409);
       throw error;
     }
     return json({ ok: true, assignmentId: data });

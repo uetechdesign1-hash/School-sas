@@ -37,6 +37,7 @@ import { isModuleRouteAllowed } from "@/lib/school-context/module-routes";
 import type { ModuleCode } from "@/lib/modules";
 import { ProvisionParentButton } from "@/components/parent/provision-parent-button";
 import { ClassTeacherManager } from "@/components/teacher/class-teacher-manager";
+import { PublicationManager } from "@/components/parent/publication-manager";
 
 type School = {
   id: string;
@@ -568,6 +569,7 @@ export default function DashboardPage() {
             <div className="no-print flex flex-wrap gap-2">
               {canProvisionParent && <ProvisionParentButton schoolId={school.id} />}
               {canProvisionParent && <ClassTeacherManager schoolId={school.id} />}
+              {canProvisionParent && <PublicationManager schoolId={school.id} />}
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -728,6 +730,7 @@ export default function DashboardPage() {
           <div className="flex items-center gap-2">
             {canProvisionParent && <ProvisionParentButton schoolId={school.id} />}
             {canProvisionParent && <ClassTeacherManager schoolId={school.id} />}
+            {canProvisionParent && <PublicationManager schoolId={school.id} />}
             <Link
               href="/dashboard/classes"
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-600"

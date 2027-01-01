@@ -67,12 +67,32 @@ whole-class assignment, preserving its history. Changes and removals retain
 the previous row, actor, timestamps, reason, and name snapshots. Assignment
 identifiers do not block existing staff, class, section, or year deletion.
 
-The staff dashboard shows assigned classes only; this feature does not grant
-access to student records or teaching workflows. The parent dashboard shows
-the teacher for the linked child's current academic year. Attendance, homework,
-marks, and lesson plans are not changed by a handover.
+Administrators can select multiple classes or sections for one active teacher.
+Each assignment is saved separately and its result is shown individually; a
+partial failure does not undo successful changes. If an assignment changed
+concurrently, reload the latest assignments, review the current teachers, and
+retry or re-select the remaining targets.
+
+Apply `20270101180000_plan3_teaching.sql` after the assignment migration.
+The staff dashboard provides a teaching workspace for each current assignment.
+Attendance, homework, marks, lesson plans, and messages are stored separately
+from the assignment; a handover preserves the records while the former teacher
+loses access. The database serializes teaching writes with assignment changes.
+Attendance, homework, and marks appear to parents only when published; lesson
+plans remain teacher-only. Messages are visible to linked parents and the
+current class teacher.
+
+Administrators publish progress reports, schedules, circulars, fee reminders,
+and holidays/events from the dashboard. Progress reports and fee reminders
+must target one student; other publications may be school-wide. These are
+manually authored Plan 3 records, not automatically calculated balances or
+copies of existing payroll calendars. Parents see only published items for their
+linked child and school.
 
 The SQL integration fixtures in `tests/fixtures/class-teacher-schema.sql` and
 `tests/fixtures/class-teacher-check.sql` are for a **fresh disposable PostgreSQL
 cluster only**, never a real school database. With `wal_level=logical`, run
 the schema fixture, the migration, and then the check fixture in that order.
+For the teaching fixture, add the student name/admission columns and
+`parent_accounts.must_change_password` to that minimal schema, then apply the
+teaching migration and run `tests/fixtures/plan3-teaching-check.sql`.
