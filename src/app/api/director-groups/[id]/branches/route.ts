@@ -25,12 +25,16 @@ export async function POST(
 
     const { data: group, error: groupError } = await admin
       .from("director_groups")
-      .select("id,created_by")
+      .select("id,created_by,director_user_id")
       .eq("id", groupId)
+      .is("deleted_at", null)
       .maybeSingle();
     if (groupError) throw groupError;
     if (!group) return json({ success: false, error: "Director group was not found." }, 404);
-    if (profile?.platform_role !== "super_admin" && group.created_by !== user.id) {
+    if (profile?.platform_role === "school_director" && group.director_user_id !== user.id) {
+      return json({ success: false, error: "You cannot manage another Director group." }, 403);
+    }
+    if (profile?.platform_role === "sales_rep" && group.created_by !== user.id) {
       return json({ success: false, error: "You cannot manage this Director group." }, 403);
     }
 
@@ -38,11 +42,12 @@ export async function POST(
       .from("schools")
       .select("id")
       .eq("id", schoolId)
+      .is("deleted_at", null)
       .maybeSingle();
     if (schoolError) throw schoolError;
     if (!school) return json({ success: false, error: "School was not found." }, 404);
 
-    if (profile?.platform_role !== "super_admin") {
+    if (profile?.platform_role === "sales_rep") {
       const { data: ownership, error: ownershipError } = await admin
         .from("school_sales_ownership")
         .select("school_id,current_rep_id")

@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import type {
   CompanyBranding,
+  DirectorGroupMouSnapshot,
   Invoice,
   InvoiceBalance,
   MouSnapshot,
@@ -319,6 +320,53 @@ export function createMouPdf(snapshot: MouSnapshot, assets: PdfAssets = {}) {
     { bold: true },
   );
 
+  return page.finish(snapshot.document_label);
+}
+
+export function createDirectorGroupMouPdf(snapshot: DirectorGroupMouSnapshot, assets: PdfAssets = {}) {
+  const { company, terms, group } = snapshot;
+  const page = new Page(company, assets, snapshot.document_label);
+  page.title(snapshot.document_label);
+  page.paragraph(
+    `Version ${snapshot.version}  |  Generated on ${pdfDate(snapshot.generated_at)}  |  Terms version ${terms.version}`,
+    { size: 8.5, italic: true },
+  );
+  page.gap(2);
+  page.heading("Parties and scope");
+  page.rows([
+    ["Company", text(company.legal_company_name)],
+    ["Company address", text(company.registered_address)],
+    ["School group", text(group.name)],
+    ["Covered schools", String(snapshot.school_count)],
+    ["Billing model", snapshot.billing_model],
+  ]);
+  page.gap();
+  page.heading("Schools and commercial terms");
+  page.table(
+    ["School", "Plan", "Students", "Frequency", "Amount"],
+    [55, 42, 20, 28, 35],
+    snapshot.schools.map(({ school, plan }) => [
+      text(school.name),
+      text(plan.name),
+      String(plan.student_count),
+      label(plan.billing_frequency),
+      pdfMoney(plan.amount),
+    ]),
+    [2, 4],
+  );
+  page.rows([["Group total", pdfMoney(snapshot.total_amount)]], 62);
+  page.paragraph(snapshot.billing_model, { size: 8.5, italic: true });
+  page.gap(4);
+  page.heading(`Terms and conditions (version ${terms.version})`);
+  page.paragraph(terms.title, { bold: true });
+  page.paragraph(terms.content);
+  page.gap(4);
+  page.heading("Signatures");
+  page.signatureBlock(company, `School Group: ${group.name}`, company.signature_notice);
+  page.paragraph(
+    `Date: ${pdfDate(snapshot.generated_at)}        Place: ${text(snapshot.place)}`,
+    { bold: true },
+  );
   return page.finish(snapshot.document_label);
 }
 

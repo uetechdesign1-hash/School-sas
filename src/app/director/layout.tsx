@@ -3,6 +3,7 @@ import { requireDirectorPortal } from "@/lib/auth/director-portal";
 
 const NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/director", icon: "dashboard", exact: true },
+  { label: "Create School", href: "/director/schools/new", icon: "addSchool" },
   { label: "Online Admissions", href: "/director/admissions", icon: "schools" },
 ];
 

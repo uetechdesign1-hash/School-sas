@@ -17,13 +17,22 @@ export async function GET(request: Request) {
     let query = admin
       .from("director_groups")
       .select("id,name,director_user_id,created_by,created_at,public_token")
+      .is("deleted_at", null)
       .order("created_at", { ascending: false });
-    if (profile?.platform_role !== "super_admin") {
+    if (profile?.platform_role === "school_director") {
+      query = query.eq("director_user_id", user.id);
+    } else if (profile?.platform_role === "sales_rep") {
       query = query.eq("created_by", user.id);
     }
 
     const { data: groups, error } = await query;
     if (error) throw error;
+
+    const directorIds = [...new Set((groups ?? []).flatMap((group) => group.director_user_id ? [group.director_user_id] : []))];
+    const { data: directors, error: directorsError } = directorIds.length
+      ? await admin.from("user_profiles").select("id,full_name,email,is_active").in("id", directorIds)
+      : { data: [], error: null };
+    if (directorsError) throw directorsError;
 
     const ids = (groups ?? []).map((group) => group.id);
     const { data: links, error: linksError } = ids.length
@@ -34,12 +43,25 @@ export async function GET(request: Request) {
       : { data: [], error: null };
     if (linksError) throw linksError;
 
-    const schoolIds = [...new Set((links ?? []).map((link) => link.school_id))];
+    let visibleLinks = links ?? [];
+    if (profile?.platform_role === "sales_rep" && visibleLinks.length) {
+      const { data: ownership, error: ownershipError } = await admin
+        .from("school_sales_ownership")
+        .select("school_id")
+        .eq("current_rep_id", user.id)
+        .in("school_id", visibleLinks.map((link) => link.school_id));
+      if (ownershipError) throw ownershipError;
+      const visibleSchoolIds = new Set((ownership ?? []).map((row) => row.school_id));
+      visibleLinks = visibleLinks.filter((link) => visibleSchoolIds.has(link.school_id));
+    }
+
+    const schoolIds = [...new Set(visibleLinks.map((link) => link.school_id))];
     const { data: schools, error: schoolsError } = schoolIds.length
       ? await admin
           .from("schools")
           .select("id,name,city,district,state")
           .in("id", schoolIds)
+          .is("deleted_at", null)
       : { data: [], error: null };
     if (schoolsError) throw schoolsError;
 
@@ -48,12 +70,14 @@ export async function GET(request: Request) {
       success: true,
       groups: (groups ?? []).map((group) => ({
         ...group,
-        branches: (links ?? [])
+        director: (directors ?? []).find((director) => director.id === group.director_user_id) ?? null,
+        branches: visibleLinks
           .filter((link) => link.group_id === group.id)
           .map((link) => ({
             ...link,
             school: schoolById.get(link.school_id) ?? null,
-          })),
+          }))
+          .filter((link) => link.school !== null),
       })),
     });
   } catch (error) {
@@ -71,7 +95,10 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   let cleanupCreatedUser: (() => Promise<void>) | null = null;
   try {
-    const { admin, user } = await requireSchoolCreator(request);
+    const { admin, user, profile } = await requireSchoolCreator(request);
+    if (profile?.platform_role !== "super_admin") {
+      return json({ success: false, error: "Only Super Admin can create Director accounts." }, 403);
+    }
     const body = await request.json().catch(() => ({}));
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const directorName = typeof body.directorName === "string" ? body.directorName.trim() : "";

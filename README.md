@@ -30,9 +30,11 @@ Optional medical information is stored separately and is accessible only to acti
 
 ## Director-managed school branches
 
-Apply `supabase/migrations/20270101090000_director_school_branches.sql` before creating Director groups. Super Admins and Sales Representatives can create a Director login from **School Branches**, then create each branch through the regular school sales workflow. A branch remains a separate school tenant with its own subscription, Principal login, and student records; the branch is linked to its Director group after creation.
+Apply `supabase/migrations/20270101090000_director_school_branches.sql` and `supabase/migrations/20270101100000_groups_mous_recycle_bin.sql` before using group management. Super Admins and Sales Representatives can create Director accounts from **School Branches** and assign schools to a group. Directors can create schools in their own group; each school remains a separate tenant with its own subscription and Principal login. Directors' schools are company-direct until Super Admin assigns Sales ownership.
 
 Directors sign in through the regular login page and see group-level student, staff, and pending-admission totals. They can generate and enable admission links for their branches. The group admission URL at `/director-admission/<group-token>` shows parents only branches with an enabled form and lets them choose an area/branch before opening its existing school-specific application form.
+
+Group and individual MOU generation uses the existing published MOU terms and per-school subscriptions. Deleting a school or Director moves the school data and affected school memberships to the Super Admin Recycle Bin for 30 days; deleting a Director also archives the schools in that Director's group. To enable automatic expiry cleanup, configure `CRON_SECRET` as a server-only Vercel environment variable. The daily Vercel Cron job in `vercel.json` calls the protected purge endpoint and permanently removes expired records and retained admission-upload files.
 
 ## Fee Balance Reconciliation
 

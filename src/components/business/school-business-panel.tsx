@@ -6,10 +6,10 @@ import { Badge, Card, DataTable, ErrorBanner, Field, LoadingBlock, Modal, Succes
 import { PaymentFormModal } from "@/components/business/payment-form-modal";
 import { useAction, useAsyncData } from "@/components/business/hooks";
 import { callRpc } from "@/lib/business/rpc";
-import { downloadInvoicePdf, downloadMouPdf, downloadReceiptPdf } from "@/lib/business/pdf/download";
+import { downloadDirectorGroupMouPdf, downloadInvoicePdf, downloadMouPdf, downloadReceiptPdf } from "@/lib/business/pdf/download";
 import { runProvisioningJob } from "@/lib/business/provisioning-client";
 import { PAYMENT_STATUS_LABELS, formatDate, formatInr, planLabel, pricingUnitLabel, statusTone, titleCase, toNumber } from "@/lib/business/format";
-import type { BillingConfirmation, Invoice, InvoiceBalance, PaymentReversal, ProvisioningJob, SalesRep, SchoolMou, SchoolPayment } from "@/lib/business/types";
+import type { BillingConfirmation, DirectorGroupMou, Invoice, InvoiceBalance, PaymentReversal, ProvisioningJob, SalesRep, SchoolMou, SchoolPayment } from "@/lib/business/types";
 
 type Subscription = {
   id: string;
@@ -49,7 +49,7 @@ type RenewalResult = {
 
 async function load(schoolId: string, isAdmin: boolean) {
   const supabase = createClient();
-  const [sub, mous, confirmations, balances, invoices, payments, reversals, jobs, ownership, reps, years] = await Promise.all([
+  const [sub, mous, confirmations, balances, invoices, payments, reversals, jobs, ownership, reps, years, groupResult] = await Promise.all([
     supabase.from("school_subscriptions").select("*").eq("school_id", schoolId).eq("status", "active").not("subscription_plan_id", "is", null).maybeSingle(),
     supabase.from("school_mous").select("*").eq("school_id", schoolId).order("generated_at", { ascending: false }),
     supabase.from("billing_count_confirmations").select("*").eq("school_id", schoolId).order("requested_at", { ascending: false }),
@@ -61,10 +61,18 @@ async function load(schoolId: string, isAdmin: boolean) {
     supabase.from("school_sales_ownership").select("*").eq("school_id", schoolId).maybeSingle(),
     isAdmin ? supabase.from("sales_representatives").select("*").order("full_name") : Promise.resolve({ data: [], error: null }),
     supabase.from("academic_years").select("id,name,is_current").eq("school_id", schoolId).order("start_date", { ascending: false }),
+    supabase.rpc("get_school_director_group", { p_school_id: schoolId }),
   ]);
-  for (const result of [sub, mous, confirmations, balances, invoices, payments, reversals, jobs, ownership, reps, years]) {
+  for (const result of [sub, mous, confirmations, balances, invoices, payments, reversals, jobs, ownership, reps, years, groupResult]) {
     if (result.error) throw result.error;
   }
+  const group = groupResult.data as { id: string; name: string; can_manage_mou: boolean } | null;
+  const groupMouResult = group
+    ? group.can_manage_mou
+      ? await supabase.from("director_group_mous").select("*").eq("group_id", group.id).order("generated_at", { ascending: false })
+      : { data: [], error: null }
+    : { data: [], error: null };
+  if (groupMouResult.error) throw groupMouResult.error;
   return {
     sub: (sub.data as Subscription | null) ?? null,
     mous: (mous.data ?? []) as SchoolMou[],
@@ -77,6 +85,8 @@ async function load(schoolId: string, isAdmin: boolean) {
     ownership: (ownership.data as Ownership | null) ?? null,
     reps: (reps.data ?? []) as SalesRep[],
     years: (years.data ?? []) as SchoolAcademicYear[],
+    group,
+    groupMous: (groupMouResult.data ?? []) as DirectorGroupMou[],
   };
 }
 
@@ -101,12 +111,13 @@ export function SchoolBusinessPanel({ schoolId, isAdmin }: { schoolId: string; i
   const [reassignRep, setReassignRep] = useState("");
   const [reassignReason, setReassignReason] = useState("");
   const [place, setPlace] = useState("");
+  const [agreementScope, setAgreementScope] = useState<"individual" | "group">("individual");
 
   if (loading && !data) return <LoadingBlock />;
   if (error) return <ErrorBanner message={error} />;
   if (!data) return null;
 
-  const { sub, mous, confirmations, balances, invoices, payments, reversals, job, ownership, reps, years } = data;
+  const { sub, mous, confirmations, balances, invoices, payments, reversals, job, ownership, reps, years, group, groupMous } = data;
   const invoiceById = new Map(invoices.map((invoice) => [invoice.id, invoice]));
   const repName = (id: string | null) => (id ? reps.find((rep) => rep.user_id === id)?.full_name ?? "Representative" : "Company direct");
   const pendingConfirmation = confirmations.find((c) => c.status === "pending_approval");
@@ -211,25 +222,67 @@ export function SchoolBusinessPanel({ schoolId, isAdmin }: { schoolId: string; i
         title="MOUs"
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <label className="sr-only" htmlFor={`mou-scope-${schoolId}`}>MOU type</label>
+            <select
+              id={`mou-scope-${schoolId}`}
+              className={`${inputClass} !w-auto !py-1.5 text-xs`}
+              value={agreementScope}
+              onChange={(event) => setAgreementScope(event.target.value as "individual" | "group")}
+            >
+              <option value="individual">Individual MOU</option>
+              {group?.can_manage_mou ? <option value="group">Group MOU — {group.name}</option> : null}
+            </select>
             <input className={`${inputClass} !w-40 !py-1.5 text-xs`} placeholder="Place (optional)" value={place} onChange={(e) => setPlace(e.target.value)} />
-            <button type="button" className={buttonClass("primary", true)} disabled={action.busy || !sub} onClick={() => doAction(() => callRpc(supabase, "generate_initial_mou", { p_school_id: schoolId, p_place: place || null }), "A new Initial MOU version was generated.")}>
-              {hasInitial ? "New Initial MOU version" : "Generate Initial MOU"}
-            </button>
-            {sub?.contract_term_months === 12 ? (
+            {agreementScope === "group" && group?.can_manage_mou ? (
               <button
                 type="button"
                 className={buttonClass("primary", true)}
-                disabled={action.busy || Boolean(pendingConfirmation)}
-                onClick={() => setRenewOpen(true)}
-                title={pendingConfirmation ? "Resolve the pending billing-count approval before renewing." : undefined}
+                disabled={action.busy || !sub}
+                onClick={() => doAction(
+                  () => callRpc(supabase, "generate_director_group_mou", { p_group_id: group.id, p_place: place || null }),
+                  "A new Group MOU version was generated.",
+                )}
               >
-                Extend 1 year &amp; create MOU
+                Generate Group MOU
               </button>
-            ) : null}
-            <button type="button" className={buttonClass("secondary", true)} disabled={!hasInitial || !years.length || Boolean(pendingConfirmation)} onClick={() => { setFinalAcademicYearId(years.find((year) => year.is_current)?.id ?? years[0]?.id ?? ""); setFinalOpen(true); }}>Create Final MOU</button>
+            ) : (
+              <>
+                <button type="button" className={buttonClass("primary", true)} disabled={action.busy || !sub} onClick={() => doAction(() => callRpc(supabase, "generate_initial_mou", { p_school_id: schoolId, p_place: place || null }), "A new Initial MOU version was generated.")}>
+                  {hasInitial ? "New Initial MOU version" : "Generate Initial MOU"}
+                </button>
+                {sub?.contract_term_months === 12 ? (
+                  <button
+                    type="button"
+                    className={buttonClass("primary", true)}
+                    disabled={action.busy || Boolean(pendingConfirmation)}
+                    onClick={() => setRenewOpen(true)}
+                    title={pendingConfirmation ? "Resolve the pending billing-count approval before renewing." : undefined}
+                  >
+                    Extend 1 year &amp; create MOU
+                  </button>
+                ) : null}
+                <button type="button" className={buttonClass("secondary", true)} disabled={!hasInitial || !years.length || Boolean(pendingConfirmation)} onClick={() => { setFinalAcademicYearId(years.find((year) => year.is_current)?.id ?? years[0]?.id ?? ""); setFinalOpen(true); }}>Create Final MOU</button>
+              </>
+            )}
           </div>
         }
       >
+        {agreementScope === "group" ? (
+          <DataTable
+            rows={groupMous}
+            rowKey={(row) => row.id}
+            empty="No Group MOUs have been generated for this group yet."
+            columns={[
+              { header: "MOU number", cell: (row) => row.mou_number },
+              { header: "Schools", cell: (row) => row.school_count, align: "right" },
+              { header: "Group total", cell: (row) => formatInr(row.total_amount), align: "right" },
+              { header: "Terms", cell: (row) => `v${row.terms_version}` },
+              { header: "Generated", cell: (row) => formatDate(row.generated_at) },
+              { header: "", cell: (row) => <button type="button" className={buttonClass("secondary", true)} onClick={() => action.run(() => downloadDirectorGroupMouPdf(supabase, row))}>Download PDF</button> },
+            ]}
+          />
+        ) : (
+          <>
         {pendingConfirmation ? (
           <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
             <strong>Final MOU awaiting approval:</strong> {pendingConfirmation.academic_year_name || "Selected academic year"}; initial {pendingConfirmation.initial_student_count} students, school records show {pendingConfirmation.observed_student_count}, confirmed {pendingConfirmation.confirmed_student_count}. Revised amount {formatInr(pendingConfirmation.revised_amount)} (was {formatInr(pendingConfirmation.previous_amount)}).
@@ -255,6 +308,8 @@ export function SchoolBusinessPanel({ schoolId, isAdmin }: { schoolId: string; i
             { header: "", cell: (row) => <button type="button" className={buttonClass("secondary", true)} onClick={() => action.run(() => downloadMouPdf(supabase, row))}>Download PDF</button> },
           ]}
         />
+          </>
+        )}
       </Card>
 
       <Modal

@@ -290,6 +290,7 @@ export default function SuperAdminPage() {
       .select(
         "id, name, code, school_code, status, enabled_modules, student_limit, starts_on, expires_on, email, phone, address, city, state, postal_code, created_at"
       )
+      .is("deleted_at", null)
       .order(
         "created_at",
         {
@@ -1272,7 +1273,7 @@ export default function SuperAdminPage() {
               </p>
 
               <p className="mt-1 text-sm text-slate-500">
-                Click "+ Create School" to add your first school.
+                Click &quot;+ Create School&quot; to add your first school.
               </p>
             </div>
           ) : (
@@ -1461,23 +1462,21 @@ export default function SuperAdminPage() {
 
               <div>
                 <h3 className="font-bold text-slate-900">
-                  Delete School?
+                  Move School to Recycle Bin?
                 </h3>
 
                 <p className="mt-1 text-sm leading-6 text-slate-500">
-                  This will permanently delete the school "{deleteTarget.name}" and ALL its data.
+                  The school &quot;{deleteTarget.name}&quot; and all associated data will be hidden and access disabled. You can restore it from the Recycle Bin within 30 days.
                 </p>
 
                 <ul className="mt-3 space-y-1.5 text-sm text-slate-600">
-                  <li>• All students and staff</li>
-                  <li>• All fee records and payments</li>
-                  <li>• All accounting data (journals, accounts, etc.)</li>
-                  <li>• All classes, sections, and academic years</li>
-                  <li>• All other module data</li>
+                  <li>• Student and staff logins are disabled</li>
+                  <li>• School records and files are retained during recovery</li>
+                  <li>• After 30 days, associated data is permanently deleted</li>
                 </ul>
 
                 <p className="mt-3 text-sm text-red-600">
-                  This action cannot be undone!
+                  Restore the school before its 30-day retention expires.
                 </p>
               </div>
             </div>
@@ -1498,7 +1497,7 @@ export default function SuperAdminPage() {
                 disabled={deleting}
                 className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {deleting ? "Deleting..." : "Delete School"}
+                {deleting ? "Moving..." : "Move to Recycle Bin"}
               </button>
             </div>
           </div>
@@ -1903,7 +1902,7 @@ export default function SuperAdminPage() {
               )}
 
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                This changes only the school owner's password. The school
+                This changes only the school owner&apos;s password. The school
                 information and login email are not changed.
               </div>
 

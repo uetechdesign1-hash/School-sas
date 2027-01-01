@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadPdfAssets } from "@/lib/business/pdf/assets";
-import type { Invoice, InvoiceBalance, SchoolMou, SchoolPayment } from "@/lib/business/types";
+import type { DirectorGroupMou, Invoice, InvoiceBalance, SchoolMou, SchoolPayment } from "@/lib/business/types";
 
 // jsPDF is loaded on demand so it never weighs down the dashboards.
 
@@ -10,6 +10,14 @@ export async function downloadMouPdf(supabase: SupabaseClient, mou: SchoolMou) {
     loadPdfAssets(supabase, mou.snapshot.company),
   ]);
   createMouPdf(mou.snapshot, assets).save(`${mou.mou_number}.pdf`);
+}
+
+export async function downloadDirectorGroupMouPdf(supabase: SupabaseClient, mou: DirectorGroupMou) {
+  const [{ createDirectorGroupMouPdf }, assets] = await Promise.all([
+    import("@/lib/business/pdf/documents"),
+    loadPdfAssets(supabase, mou.snapshot.company),
+  ]);
+  createDirectorGroupMouPdf(mou.snapshot, assets).save(`${mou.mou_number}.pdf`);
 }
 
 export async function downloadInvoicePdf(

@@ -57,6 +57,8 @@ type Form = {
   representativeId: string;
 };
 
+type DirectorGroupOption = { id: string; name: string };
+
 const initialForm = (): Form => ({
   schoolName: "",
   schoolCode: "",
@@ -95,7 +97,8 @@ const initialForm = (): Form => ({
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/super-admin"; isAdmin: boolean }) {
+export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/super-admin" | "/director"; isAdmin: boolean }) {
+  const isDirector = basePath === "/director";
   const router = useRouter();
   const search = useSearchParams();
   const supabase = useMemo(() => createClient(), []);
@@ -105,6 +108,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
   const [form, setForm] = useState<Form>(initialForm);
   const [plans, setPlans] = useState<PlanWithPrice[]>([]);
   const [reps, setReps] = useState<SalesRep[]>([]);
+  const [directorGroups, setDirectorGroups] = useState<DirectorGroupOption[]>([]);
   const [lead, setLead] = useState<Lead | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState("");
@@ -114,7 +118,9 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
   const [result, setResult] = useState<SaleResult | null>(null);
   const [loginState, setLoginState] = useState<{ ok: boolean; message: string } | null>(null);
   const [branchLinkError, setBranchLinkError] = useState("");
-  const directorGroupId = search.get("directorGroup");
+  const [directorGroupId, setDirectorGroupId] = useState(
+    basePath === "/director" ? "" : search.get("directorGroup") ?? "",
+  );
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
 
@@ -136,6 +142,19 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
         if (planResult.error) throw planResult.error;
         if (repResult.error) throw repResult.error;
         const leadId = search.get("lead");
+        let groupRows: DirectorGroupOption[] = [];
+        if (basePath !== "/director") {
+          const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          if (!session?.access_token) throw new Error("Please sign in again.");
+          const response = await fetch("/api/director-groups", {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+            cache: "no-store",
+          });
+          const result = await response.json();
+          if (!response.ok || !result.success) throw new Error(result.error || "Unable to load Director groups.");
+          groupRows = (result.groups ?? []).map((group: DirectorGroupOption) => ({ id: group.id, name: group.name }));
+        }
         let leadRow: Lead | null = null;
         if (leadId) {
           const { data, error: leadError } = await supabase.from("school_leads").select("*").eq("id", leadId).maybeSingle();
@@ -145,6 +164,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
         if (!active) return;
         setPlans((planResult.data ?? []) as PlanWithPrice[]);
         setReps((repResult.data ?? []) as SalesRep[]);
+        setDirectorGroups(groupRows);
         if (leadRow && leadRow.status !== "converted" && leadRow.status !== "not_interested") {
           setLead(leadRow);
           setForm((current) => ({
@@ -171,7 +191,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
     return () => {
       active = false;
     };
-  }, [supabase, search, isAdmin]);
+  }, [supabase, search, isAdmin, basePath]);
 
   // Server-side price preview. The browser never calculates the contract.
   const students = Number(form.studentStrength);
@@ -287,7 +307,10 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
     setSubmitting(true);
     setError("");
     try {
-      const sale = await callRpc<SaleResult>(supabase, "create_school_sale", {
+      const sale = await callRpc<SaleResult>(
+        supabase,
+        basePath === "/director" ? "create_director_school" : "create_school_sale",
+        {
         p: {
           idempotency_key: idempotencyKey.current,
           school_name: form.schoolName.trim(),
@@ -319,7 +342,8 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
           representative_id: isAdmin && form.representativeId ? form.representativeId : null,
           owner: { name: form.ownerName.trim(), email: form.ownerEmail.trim().toLowerCase(), phone: form.ownerPhone.trim() || null },
         },
-      });
+        },
+      );
       if (directorGroupId) {
         try {
           await linkBranchToDirectorGroup(sale.school_id);
@@ -382,9 +406,11 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
                 </div>
               )}
               <div className="flex flex-wrap gap-2 pt-2">
-                <Link className={buttonClass()} href={`${basePath}/schools/${result.school_id}`}>
-                  Open school
-                </Link>
+                {basePath === "/director" ? (
+                  <Link className={buttonClass()} href="/director">Open Director dashboard</Link>
+                ) : (
+                  <Link className={buttonClass()} href={`${basePath}/schools/${result.school_id}`}>Open school</Link>
+                )}
                 <Link className={buttonClass("secondary")} href={directorGroupId ? `${basePath}/schools/new?directorGroup=${directorGroupId}` : `${basePath}/schools/new`} onClick={() => router.refresh()}>
                   {directorGroupId ? "Add another branch" : "Add another school"}
                 </Link>
@@ -400,7 +426,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
 
   return (
     <>
-      <PageHeader title={directorGroupId ? "Add school branch" : "Add new school"} description={lead ? `Converting lead: ${lead.school_name}` : directorGroupId ? "Create a separate school account and Principal login, then link it to the selected Director group." : "Complete each step with the school before creating the account."} />
+      <PageHeader title={directorGroupId ? "Add school branch" : "Add new school"} description={lead ? `Converting lead: ${lead.school_name}` : basePath === "/director" ? "Create a school in your Director group with a separate Principal account and subscription." : directorGroupId ? "Create a separate school account and Principal login, then link it to the selected Director group." : "Complete each step with the school before creating the account."} />
 
       <ol className="mb-6 flex flex-wrap gap-2" aria-label="Progress">
         {STEPS.map((name, index) => (
@@ -424,6 +450,14 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
               <Field label="State"><input className={inputClass} value={form.state} onChange={(e) => set("state", e.target.value)} /></Field>
               <Field label="PIN code"><input className={inputClass} inputMode="numeric" value={form.postalCode} onChange={(e) => set("postalCode", e.target.value)} /></Field>
               <Field label="Number of branches"><input className={inputClass} type="number" min={1} value={form.branchCount} onChange={(e) => set("branchCount", e.target.value)} /></Field>
+              {basePath !== "/director" ? (
+                <Field label="School group / Director" hint="Optional. The selected group will own this school branch.">
+                  <select className={inputClass} value={directorGroupId} onChange={(e) => setDirectorGroupId(e.target.value)}>
+                    <option value="">Not assigned to a group</option>
+                    {directorGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+                  </select>
+                </Field>
+              ) : null}
               <Field label="Contact person" required><input className={inputClass} value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} /></Field>
               <Field label="Contact number" required><input className={inputClass} inputMode="tel" value={form.contactPhone} onChange={(e) => set("contactPhone", e.target.value)} /></Field>
               <Field label="School email"><input className={inputClass} type="email" value={form.email} onChange={(e) => set("email", e.target.value)} /></Field>
@@ -432,11 +466,11 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
             <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">The school can upload its logo from School Settings after its first login.</p>
 
             <div className="border-t border-slate-200 pt-5">
-              <h3 className="mb-3 text-sm font-semibold text-slate-900">{directorGroupId ? "Principal login" : "School owner login"}</h3>
+              <h3 className="mb-3 text-sm font-semibold text-slate-900">{directorGroupId || isDirector ? "Principal login" : "School owner login"}</h3>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={directorGroupId ? "Principal name" : "Owner name"} required><input className={inputClass} value={form.ownerName} onChange={(e) => set("ownerName", e.target.value)} /></Field>
-                <Field label={directorGroupId ? "Principal email" : "Owner email"} required hint="This account signs in to the school's own dashboard."><input className={inputClass} type="email" value={form.ownerEmail} onChange={(e) => set("ownerEmail", e.target.value)} /></Field>
-                <Field label={directorGroupId ? "Principal phone" : "Owner phone"}><input className={inputClass} inputMode="tel" value={form.ownerPhone} onChange={(e) => set("ownerPhone", e.target.value)} /></Field>
+                <Field label={directorGroupId || isDirector ? "Principal name" : "Owner name"} required><input className={inputClass} value={form.ownerName} onChange={(e) => set("ownerName", e.target.value)} /></Field>
+                <Field label={directorGroupId || isDirector ? "Principal email" : "Owner email"} required hint="This account signs in to the school's own dashboard."><input className={inputClass} type="email" value={form.ownerEmail} onChange={(e) => set("ownerEmail", e.target.value)} /></Field>
+                <Field label={directorGroupId || isDirector ? "Principal phone" : "Owner phone"}><input className={inputClass} inputMode="tel" value={form.ownerPhone} onChange={(e) => set("ownerPhone", e.target.value)} /></Field>
               </div>
               <div className="mt-4 space-y-2 text-sm">
                 <label className="flex items-center gap-2"><input type="radio" name="loginMode" checked={form.loginMode === "invite"} onChange={() => set("loginMode", "invite")} /> Send an invitation email (recommended)</label>
@@ -566,7 +600,7 @@ export function SchoolWizard({ basePath, isAdmin }: { basePath: "/sales" | "/sup
               {[
                 ["School", `${form.schoolName} (${form.schoolCode.toUpperCase()})`],
                 ["Contact", `${form.contactPerson}, ${form.contactPhone}`],
-                ["Owner login", `${form.ownerName} - ${form.ownerEmail}`],
+                [isDirector || directorGroupId ? "Principal login" : "Owner login", `${form.ownerName} - ${form.ownerEmail}`],
                 ["Students / staff", `${form.studentStrength} / ${form.staffStrength}`],
                 ["Plan", planLabel(form.planCode)],
                 ["Frequency", `${form.billingFrequency}${form.billingFrequency === "monthly" ? " (equal instalments)" : ""}`],

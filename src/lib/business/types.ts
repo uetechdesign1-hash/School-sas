@@ -184,6 +184,47 @@ export type SchoolMou = {
   snapshot: MouSnapshot;
 };
 
+export type DirectorGroupMouSnapshot = {
+  document_label: string;
+  version: number;
+  generated_at: string;
+  place: string;
+  company: CompanyBranding;
+  group: { id: string; name: string };
+  schools: {
+    school: SchoolSnapshot;
+    plan: {
+      code: string;
+      name: string;
+      enabled_modules: string[];
+      pricing_unit: string;
+      student_count: number;
+      unit_price: number | string;
+      amount: number | string;
+      payment_terms: string;
+      billing_frequency: string;
+      start_date: string;
+      end_date: string;
+    };
+  }[];
+  school_count: number;
+  total_amount: number | string;
+  billing_model: string;
+  terms: { terms_version_id: string; version: number; title: string; content: string };
+};
+
+export type DirectorGroupMou = {
+  id: string;
+  group_id: string;
+  version: number;
+  mou_number: string;
+  terms_version: number;
+  total_amount: number | string;
+  school_count: number;
+  generated_at: string;
+  snapshot: DirectorGroupMouSnapshot;
+};
+
 export type ReceiptSnapshot = {
   receipt_number: string;
   company: CompanyBranding;

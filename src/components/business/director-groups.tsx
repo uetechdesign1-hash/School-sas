@@ -18,10 +18,13 @@ type DirectorGroup = {
   id: string;
   name: string;
   public_token: string;
+  director_user_id: string | null;
+  director: { id: string; full_name: string | null; email: string | null; is_active: boolean } | null;
   branches: Branch[];
 };
 
 export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admin" }) {
+  const isAdmin = basePath === "/super-admin";
   const [groups, setGroups] = useState<DirectorGroup[]>([]);
   const [name, setName] = useState("");
   const [directorName, setDirectorName] = useState("");
@@ -31,6 +34,8 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [credentials, setCredentials] = useState<DirectorCredentials | null>(null);
+  const [editingGroup, setEditingGroup] = useState("");
+  const [groupNameDraft, setGroupNameDraft] = useState("");
 
   const loadGroups = useCallback(async () => {
     try {
@@ -104,6 +109,77 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
     }
   }
 
+  async function manageDirector(action: "reset_password" | "delete" | "delete_group", group: DirectorGroup) {
+    if (!group.director_user_id) {
+      setError("This group has no Director account.");
+      return;
+    }
+    if (action !== "reset_password" && !window.confirm(
+      `Move ${group.name}, its Director account, and all active schools in the group to the 30-day Recycle Bin?`,
+    )) return;
+    try {
+      setError("");
+      setNotice("");
+      const { data: { session }, error: sessionError } = await createClient().auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session?.access_token) throw new Error("Please sign in again.");
+      const response = await fetch("/api/super-admin/directors/manage", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action,
+          directorUserId: group.director_user_id,
+          groupId: group.id,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || "Unable to update the Director account.");
+      if (action === "reset_password") {
+        setCredentials({
+          email: group.director?.email ?? "",
+          temporaryPassword: result.temporaryPassword,
+        });
+        setNotice("Director password reset. Share the temporary password securely.");
+      } else {
+        setNotice(result.message || "Director group moved to the Recycle Bin.");
+        await loadGroups();
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update the Director account.");
+    }
+  }
+
+  async function renameGroup(event: FormEvent<HTMLFormElement>, group: DirectorGroup) {
+    event.preventDefault();
+    try {
+      setSaving(true);
+      setError("");
+      const { data: { session }, error: sessionError } = await createClient().auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!session?.access_token) throw new Error("Please sign in again.");
+      const response = await fetch(`/api/director-groups/${group.id}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: groupNameDraft }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || "Unable to rename the group.");
+      setNotice("School group name updated.");
+      setEditingGroup("");
+      await loadGroups();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to rename the group.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <>
       <PageHeader title="School branches" description="Create a Director account, then add school branches with their own Principal accounts and school records." />
@@ -136,11 +212,31 @@ export function DirectorGroups({ basePath }: { basePath: "/sales" | "/super-admi
         {!loading && groups.length === 0 ? <Card><p className="text-sm text-slate-600">No Director groups yet.</p></Card> : null}
         {groups.map((group) => (
           <Card key={group.id} title={group.name}>
+            {editingGroup === group.id ? (
+              <form className="mb-4 flex flex-wrap gap-2" onSubmit={(event) => void renameGroup(event, group)}>
+                <input className={`${inputClass} !w-auto min-w-56`} value={groupNameDraft} onChange={(event) => setGroupNameDraft(event.target.value)} aria-label="School group name" required />
+                <button type="submit" className={buttonClass()} disabled={saving}>{saving ? "Saving..." : "Save name"}</button>
+                <button type="button" className={buttonClass("secondary")} disabled={saving} onClick={() => setEditingGroup("")}>Cancel</button>
+              </form>
+            ) : null}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-slate-600">{group.branches.length} linked school branch{group.branches.length === 1 ? "" : "es"}</p>
-              <Link className={buttonClass()} href={`${basePath}/schools/new?directorGroup=${group.id}`}>
-                <Building2 className="mr-2 inline h-4 w-4" />Create school branch
-              </Link>
+              <div>
+                <p className="text-sm text-slate-600">{group.branches.length} linked school branch{group.branches.length === 1 ? "" : "es"}</p>
+                {group.director ? <p className="mt-1 text-xs text-slate-500">Director: {group.director.full_name || group.director.email || "Account"}{group.director.email ? ` · ${group.director.email}` : ""}</p> : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Link className={buttonClass()} href={`${basePath}/schools/new?directorGroup=${group.id}`}>
+                  <Building2 className="mr-2 inline h-4 w-4" />Create school branch
+                </Link>
+                <button type="button" className={buttonClass("secondary")} onClick={() => { setEditingGroup(group.id); setGroupNameDraft(group.name); }}>Rename group</button>
+                {isAdmin ? (
+                  <>
+                    <button type="button" className={buttonClass("secondary")} onClick={() => void manageDirector("reset_password", group)}>Reset Director password</button>
+                    <button type="button" className={buttonClass("secondary")} onClick={() => void manageDirector("delete", group)}>Delete Director</button>
+                    <button type="button" className={buttonClass("secondary")} onClick={() => void manageDirector("delete_group", group)}>Delete group</button>
+                  </>
+                ) : null}
+              </div>
             </div>
             {group.branches.length ? (
               <ul className="mt-4 divide-y divide-slate-100">

@@ -75,11 +75,11 @@ export async function requireSchoolCreator(request: Request) {
   const result = await getPlatformUser(request);
   if (
     !result.profile ||
-    !["super_admin", "sales_rep"].includes(result.profile.platform_role) ||
+    !["super_admin", "sales_rep", "school_director"].includes(result.profile.platform_role) ||
     result.profile.is_active !== true
   ) {
     throw new SuperAdminAuthError(
-      "School creation access is restricted to active Super Admins and authorized Sales Representatives.",
+      "School creation access is restricted to active Super Admins, authorized Sales Representatives, and School Directors.",
       403,
     );
   }

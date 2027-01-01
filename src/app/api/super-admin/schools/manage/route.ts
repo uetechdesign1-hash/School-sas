@@ -29,6 +29,7 @@ export async function POST(request: Request) {
           "id,name,code,school_code,status,plan_code,enabled_modules,student_limit,starts_on,expires_on,email,phone,address,city,state,postal_code",
         )
         .eq("id", schoolId)
+        .is("deleted_at", null)
         .maybeSingle();
 
       if (schoolError) {
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
         );
       }
 
-      let owner = {
+      const owner = {
         userId: null as string | null,
         name: "",
         phone: "",
@@ -157,7 +158,8 @@ export async function POST(request: Request) {
           expires_on: school.expires_on || null,
           status: String(school.status || "trial"),
         })
-        .eq("id", schoolId);
+        .eq("id", schoolId)
+        .is("deleted_at", null);
 
       if (schoolUpdateError) {
         return json(
@@ -262,6 +264,26 @@ export async function POST(request: Request) {
     // DELETE SCHOOL (with all data)
     // --------------------------------------------------
     if (action === "delete") {
+      if (!schoolId) {
+        return json({ success: false, error: "School ID is required." }, 400);
+      }
+
+      const { error: recycleError } = await authenticated.rpc("recycle_school", {
+        p_school_id: schoolId,
+      });
+      if (recycleError) {
+        return json(
+          { success: false, error: errorText(recycleError, "Unable to move the school to the Recycle Bin.") },
+          400,
+        );
+      }
+
+      return json({
+        success: true,
+        message: "School moved to the Recycle Bin. Its data and logins are retained for 30 days and can be restored.",
+      });
+
+      /*
       const schoolId = body?.schoolId || "";
 
       if (!schoolId) {
@@ -570,6 +592,7 @@ export async function POST(request: Request) {
           `School "${school.name}", all its data and ` +
           `${linkedUserIds.size} login(s) have been deleted.`,
       });
+      */
     }
 
     return json(
