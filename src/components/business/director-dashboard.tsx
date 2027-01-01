@@ -74,7 +74,7 @@ export function DirectorDashboard() {
 
   return (
     <>
-      <PageHeader title={`${data.group.name} dashboard`} description="A group-level overview of your linked school branches." actions={<div className="flex flex-wrap gap-2"><Link className={buttonClass("secondary")} href="/director/admissions">Manage online admissions</Link><Link className={buttonClass()} href="/director/schools/new">Create school</Link></div>} />
+      <PageHeader title={`${data.group.name} dashboard`} description="A group-level overview of your linked school branches." actions={<Link className={buttonClass("secondary")} href="/director/admissions">Manage online admissions</Link>} />
       <ErrorBanner message={error} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard title="School branches" value={String(data.branches.length)} subtitle="Linked schools" icon={<Building2 className="h-5 w-5" />} />
@@ -94,7 +94,7 @@ export function DirectorDashboard() {
       <div className="mt-6 space-y-4">
         <h2 className="text-lg font-semibold text-slate-900">Your school branches</h2>
         {data.branches.length === 0 ? (
-          <Card><p className="text-sm text-slate-600">No branches are linked yet. Create your first school branch to get started.</p></Card>
+          <Card><p className="text-sm text-slate-600">No branches are linked yet. Contact Super Admin or Sales to add a school branch.</p></Card>
         ) : data.branches.map((branch) => (
           <Card key={branch.school_id}>
             <div className="flex flex-wrap items-start justify-between gap-4">

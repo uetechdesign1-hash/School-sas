@@ -141,6 +141,15 @@ test("school creation rejects non-creators and inactive creators before privileg
   });
 });
 
+test("Director cannot create a school through the server API", async () => {
+  await withSupabase({ platform_role: "school_director", is_active: true }, async (requests) => {
+    const response = await createSchool(request({ modules: ["fees"] }));
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /Only Super Admin and Sales/);
+    assert.equal(requests.some(({ url }) => url.pathname === "/rest/v1/schools"), false);
+  });
+});
+
 test("both endpoints reject invalid module selections before modifying a school", async () => {
   for (const modules of [[], ["unknown"], ["fees", "fees"], null]) {
     for (const handler of [createSchool, manageSchool]) {

@@ -36,7 +36,10 @@ export async function POST(request: Request) {
   const created: { schoolId?: string; ownerId?: string } = {};
 
   try {
-    const { admin, authenticated, user } = await requireSchoolCreator(request);
+    const { admin, authenticated, user, profile } = await requireSchoolCreator(request);
+    if (profile?.platform_role === "school_director") {
+      return json({ success: false, error: "Only Super Admin and Sales can create schools." }, 403);
+    }
     const body: Record<string, unknown> = await request
       .json()
       .catch(() => ({}));
