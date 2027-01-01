@@ -27,6 +27,8 @@ import {
   summarizeStudentFees,
 } from "@/lib/fees/student-fee-summary";
 import { pagedRead } from "@/lib/supabase/paged-read";
+import { useSchoolContext } from "@/lib/school-context";
+import { ProvisionParentButton } from "@/components/parent/provision-parent-button";
 
 type Gender =
   | "male"
@@ -98,6 +100,7 @@ type FeeSummary = {
 export default function StudentDetailsPage() {
   const params = useParams();
   const router = useRouter();
+  const schoolContext = useSchoolContext();
 
   const studentId =
     typeof params.id === "string"
@@ -1598,6 +1601,14 @@ export default function StudentDetailsPage() {
 
           {!editing && canEditStudent && (
             <div className="flex gap-2">
+
+              {schoolContext.schoolId === student.school_id && !schoolContext.error &&
+                schoolContext.modules.includes("parent_portal") && (
+                  <ProvisionParentButton
+                    schoolId={student.school_id}
+                    student={{ id: student.id, name: getStudentName(student) }}
+                  />
+                )}
 
               <button
                 type="button"

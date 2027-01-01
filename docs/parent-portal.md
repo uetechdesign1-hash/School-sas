@@ -10,15 +10,29 @@ process. It does not create a commercial pricing plan. Configure Plan 3 pricing
 and the sales catalogue separately before selling it through the commercial
 workflow.
 
-Parent provisioning is a later step. A trusted provisioning process must
-create a dedicated Supabase Auth user with an email and password, insert its
-user ID and unique normalized 10-digit mobile into `parent_accounts`, and
-explicitly link verified students through `parent_students`. Do not infer
-links or create identities solely from `students.parent_phone`. The default
-`must_change_password` flag requires a password change on first sign-in.
-One account may be linked to multiple students, including across schools.
-Both mapping tables are service-role-only; never expose the service key to
-the browser.
+Apply `20270101160000_provision_parent_access.sql` before deploying the
+provisioning API. If it was applied manually, reconcile the migration history
+through the normal deployment process. School administrators can provision
+access from the dashboard or student profile after independently verifying that the mobile
+belongs to an authorized guardian of every selected student. Links are
+explicit; they are never inferred from `students.parent_phone`.
+Callers of `POST /api/admin/parents/provision` must perform the same
+verification before supplying `schoolId`, `mobile`, `tempPassword`, and
+`studentIds`. The API authorizes the caller and validates school ownership,
+but cannot independently verify a guardian relationship.
+
+New accounts receive the temporary password entered by the administrator,
+which must be shared securely with the verified parent. The parent must change
+it on first sign-in. Existing active accounts retain their credentials and
+links, including links in other schools; inactive accounts are rejected.
+Both mapping tables and the provisioning function are service-role-only.
+Never expose the service key to the browser.
+
+Auth user creation and database linking are separate operations. If a
+provisioning response reports a recovery reference, the result may have
+committed even though the response failed. Check the account and student links
+before cleaning up any Auth user or retrying. An Auth creation request that
+fails before returning a user ID may also require investigation in Auth logs.
 
 Only linked students whose schools have `parent_portal`, an active school,
 and a current active subscription are shown. Expiry dates are inclusive and

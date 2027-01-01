@@ -35,6 +35,7 @@ import { loadFinancialStats } from "@/lib/school-portal/financial-stats";
 import { useSchoolContext } from "@/lib/school-context";
 import { isModuleRouteAllowed } from "@/lib/school-context/module-routes";
 import type { ModuleCode } from "@/lib/modules";
+import { ProvisionParentButton } from "@/components/parent/provision-parent-button";
 
 type School = {
   id: string;
@@ -480,6 +481,10 @@ export default function DashboardPage() {
     return null;
   }
 
+  const canProvisionParent = !modulesError && moduleSchoolId === school.id &&
+    modules.includes("parent_portal") &&
+    ["owner", "admin", "principal", "school_admin"].includes(role.trim().toLowerCase());
+
   if (role === "admin") {
     const adminSchoolName = school.name;
     const adminActions = [
@@ -560,6 +565,7 @@ export default function DashboardPage() {
               <p className="mt-1 text-sm text-slate-600">{school.name}</p>
             </div>
             <div className="no-print flex flex-wrap gap-2">
+              {canProvisionParent && <ProvisionParentButton schoolId={school.id} />}
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -718,6 +724,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            {canProvisionParent && <ProvisionParentButton schoolId={school.id} />}
             <Link
               href="/dashboard/classes"
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-600"
