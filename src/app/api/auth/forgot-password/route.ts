@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { getPublicOrigin } from "@/lib/auth/public-origin";
+import { getPasswordRecoveryOrigin } from "@/lib/auth/public-origin";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
         },
       });
 
-      const baseUrl = getPublicOrigin(request);
+      const baseUrl = getPasswordRecoveryOrigin(request);
 
       const { error } = await supabase.auth.resetPasswordForEmail(
         normalizedEmail,
@@ -180,7 +180,7 @@ export async function POST(request: Request) {
         );
       }
 
-      const baseUrl = getPublicOrigin(request);
+      const baseUrl = getPasswordRecoveryOrigin(request);
       if (!publishableKey) {
         return NextResponse.json(
           { error: "Supabase client configuration is incomplete." },

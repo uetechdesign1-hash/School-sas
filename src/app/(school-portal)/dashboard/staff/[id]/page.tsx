@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
+import { sendPasswordRecoveryEmail } from "@/lib/auth/send-password-recovery";
 
 type Staff = {
   id: string;
@@ -534,17 +535,7 @@ export default function StaffProfilePage() {
     setSuccess("");
 
     try {
-      const { error: resetError } =
-        await supabase.auth.resetPasswordForEmail(
-          staff.email.trim().toLowerCase(),
-          {
-            redirectTo: `${window.location.origin}/auth/update-password`,
-          }
-        );
-
-      if (resetError) {
-        throw resetError;
-      }
+      await sendPasswordRecoveryEmail(staff.email.trim().toLowerCase());
 
       setSuccess(
         `Password reset email sent to ${staff.email}.`

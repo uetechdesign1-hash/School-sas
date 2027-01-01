@@ -108,3 +108,10 @@ test("other parent paths do not bypass the school guard", async () => {
   const calls = await check("/parent/unrecognized", null);
   assert.deepEqual(calls, { paths: ["/login?reason=no-school"], membershipQueries: 1, signOuts: 1 });
 });
+
+test("the password recovery page is accessible without a school membership", async () => {
+  const calls = await check("/auth/update-password", null);
+  assert.deepEqual(calls, { paths: [], membershipQueries: 0, signOuts: 0 });
+  const other = await check("/auth/unrecognized", null);
+  assert.deepEqual(other, { paths: ["/login?reason=no-school"], membershipQueries: 1, signOuts: 1 });
+});

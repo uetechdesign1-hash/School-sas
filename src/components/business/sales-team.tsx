@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { sendPasswordRecoveryEmail } from "@/lib/auth/send-password-recovery";
 import { Badge, Card, DataTable, ErrorBanner, Field, LoadingBlock, Modal, PageHeader, SuccessBanner, buttonClass, inputClass } from "@/components/business/ui";
 import { useAction, useAsyncData } from "@/components/business/hooks";
 import { callRpc, newIdempotencyKey } from "@/lib/business/rpc";
@@ -86,8 +87,7 @@ export function SalesTeamPage() {
 
   async function sendReset(rep: SalesRep) {
     await action.run(async () => {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(rep.email, { redirectTo: `${window.location.origin}/auth/update-password` });
-      if (resetError) throw resetError;
+      await sendPasswordRecoveryEmail(rep.email);
     }, `A password reset email was sent to ${rep.email}.`);
   }
 

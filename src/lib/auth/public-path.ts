@@ -7,7 +7,7 @@ const PUBLIC_PREFIXES = [
 ];
 
 export function isPublicPath(pathname: string) {
-  if (pathname === "/") {
+  if (pathname === "/" || pathname === "/auth/update-password") {
     return true;
   }
 

@@ -26,3 +26,10 @@ export function getPublicOrigin(request: Request) {
 
   return requestUrl.origin;
 }
+
+export function getPasswordRecoveryOrigin(request: Request) {
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production") {
+    return "https://scbcloud.in";
+  }
+  return getPublicOrigin(request);
+}

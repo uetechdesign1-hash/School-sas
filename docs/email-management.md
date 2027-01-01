@@ -20,7 +20,12 @@ actions to trusted principals and Super Admins. The database trigger syncs
 confirmed Auth emails to `user_profiles.email` and linked `staff.email`.
 
 Password recovery still uses Supabase Auth and requires working SMTP and the
-Auth redirect allow-list to include `/auth/update-password`. The verified
+Auth URL Configuration to set the Site URL to `https://scbcloud.in` and
+include `https://scbcloud.in/auth/update-password` in the Redirect URLs
+allow-list. Otherwise Supabase may replace the requested redirect with its
+Site URL (including an outdated localhost setting). Request a new reset email
+after updating these settings; previously sent links retain their redirect.
+The verified
 phone-and-school-code recovery path looks up the linked Auth email before
 sending a reset email.
 

@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createRecoverySession } from "@/lib/auth/recovery-session";
 
 export default function UpdatePasswordPage() {
   const router = useRouter();
@@ -10,6 +11,28 @@ export default function UpdatePasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [ready, setReady] = useState(false);
+  const recoveryClient = useRef<SupabaseClient | null>(null);
+  const initialization = useRef<Promise<SupabaseClient> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!initialization.current) {
+      const hash = window.location.hash;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      initialization.current = createRecoverySession(
+        hash, process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+      );
+    }
+    void initialization.current.then((client) => {
+      if (!active) return;
+      recoveryClient.current = client;
+      setReady(true);
+    }).catch((error: unknown) => {
+      if (active) setError(error instanceof Error ? error.message : "Unable to initialize password recovery.");
+    });
+    return () => { active = false; };
+  }, []);
 
   async function updatePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -27,7 +50,8 @@ export default function UpdatePasswordPage() {
 
     setSaving(true);
     try {
-      const { error: updateError } = await createClient().auth.updateUser({ password });
+      if (!recoveryClient.current) throw new Error("Please request a new password recovery email.");
+      const { error: updateError } = await recoveryClient.current.auth.updateUser({ password });
       if (updateError) {
         throw updateError;
       }
@@ -49,7 +73,7 @@ export default function UpdatePasswordPage() {
           <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="New password" autoComplete="new-password" className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-slate-400" />
           <input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Confirm new password" autoComplete="new-password" className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-slate-400" />
           {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-          <button type="submit" disabled={saving} className="w-full rounded-xl bg-slate-900 px-4 py-3.5 text-sm font-bold text-white disabled:opacity-50">
+          <button type="submit" disabled={saving || !ready} className="w-full rounded-xl bg-slate-900 px-4 py-3.5 text-sm font-bold text-white disabled:opacity-50">
             {saving ? "Saving..." : "Update password"}
           </button>
         </div>
