@@ -103,6 +103,18 @@ test("assignment changes require active authorization and Plan 3 entitlement", a
   assert.equal(state.calls.length, 0);
 });
 
+test("class assignment access identifies an inactive subscription for authorized admins", async () => {
+  const state = fixture();
+  state.tables.school_subscriptions = [];
+  let response = await GET(new Request(`https://example.test/api/admin/class-teachers?schoolId=${school}&check=1`));
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /subscription dates and status/i);
+  state.tables.school_users[0].role = "teacher";
+  response = await GET(new Request(`https://example.test/api/admin/class-teachers?schoolId=${school}&check=1`));
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /administrator access required/i);
+});
+
 test("passes optimistic handover details to the service-only database function", async () => {
   const state = fixture();
   assert.equal((await POST(request())).status, 200);

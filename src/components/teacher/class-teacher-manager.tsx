@@ -35,11 +35,11 @@ export function ClassTeacherManager({ schoolId }: { schoolId: string }) {
     async function check() {
       try {
         const response = await fetch(`/api/admin/class-teachers?schoolId=${encodeURIComponent(schoolId)}&check=1`, { cache: "no-store" });
-        if (response.status === 403) {
-          if (active) setAccess({ schoolId, allowed: false });
-        } else if (!response.ok) {
-          throw new Error("Unable to verify class teacher access.");
-        } else if (active) setAccess({ schoolId, allowed: true });
+        if (!response.ok) {
+          const result = await response.json();
+          throw new Error(result.error || "Unable to verify class teacher access.");
+        }
+        if (active) setAccess({ schoolId, allowed: true });
       } catch (error) {
         if (active) setAccess({ schoolId, allowed: false, error: error instanceof Error ? error.message : "Unable to verify class teacher access." });
       }

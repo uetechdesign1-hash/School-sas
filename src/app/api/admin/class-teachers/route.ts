@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createParentAdmin, PARENT_PLAN_ERROR } from "@/lib/parent/server";
-import { hasParentPortalAccess } from "@/lib/parent/eligibility";
+import { parentPortalAccessIssue } from "@/lib/parent/eligibility";
 import { pagedRead } from "@/lib/supabase/paged-read";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,9 +45,8 @@ async function authorize(schoolId: string, mode: "admin" | "staff") {
     ["staff", "teacher", "employee"].includes(String(role ?? "").trim().toLowerCase()))) {
     throw new AccessError("Active staff access required.", 403);
   }
-  if (!school.data || !hasParentPortalAccess(school.data, subscriptions.data ?? [], new Date().toISOString().slice(0, 10))) {
-    throw new AccessError(PARENT_PLAN_ERROR, 403);
-  }
+  const issue = school.data ? parentPortalAccessIssue(school.data, subscriptions.data ?? [], new Date().toISOString().slice(0, 10)) : PARENT_PLAN_ERROR;
+  if (issue) throw new AccessError(mode === "admin" ? issue : PARENT_PLAN_ERROR, 403);
   return { admin, actorId: user.id };
 }
 

@@ -35,6 +35,9 @@ export function PublicationManager({ schoolId }: { schoolId: string }) {
     setOpen(true);
     setBusy(true);
     setError("");
+    setLoaded(false);
+    setStudents([]);
+    setItems([]);
     try { await load(); }
     catch (error) { setError(error instanceof Error ? error.message : "Unable to load publications."); }
     finally { setBusy(false); }
@@ -66,6 +69,7 @@ export function PublicationManager({ schoolId }: { schoolId: string }) {
         <h2 id="publication-title" className="text-xl font-bold">Parent Portal publications</h2>
         <p className="mt-1 text-sm text-slate-600">Progress reports and fee reminders are private to the selected student. Other items can be school-wide.</p>
         {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+        {error && !loaded && <button type="button" disabled={busy} onClick={() => void show()} className="mt-2 rounded border px-3 py-1 text-sm disabled:opacity-50">Try again</button>}
         {notice && <p role="status" className="mt-2 text-sm text-green-700">{notice}</p>}
         {loaded && <form onSubmit={submit} className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">Type<select disabled={busy || !!id} value={kind} onChange={(event) => reset(event.target.value as Kind)} className="mt-1 block w-full rounded border p-2">

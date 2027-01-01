@@ -113,3 +113,53 @@ test("publication access rejects Plan 1 and Plan 2 schools before reading data",
   state.tables.school_subscriptions[0].expires_on = "2000-01-01";
   assert.equal((await adminApi.GET(new Request(`https://example.test/api/admin/plan3-publications?schoolId=${school}`))).status, 403);
 });
+
+test("publication access explains the failed authorization or subscription requirement", async () => {
+  const state = fixture();
+  const request = () => new Request(`https://example.test/api/admin/plan3-publications?schoolId=${school}`);
+  state.user = null;
+  let response = await adminApi.GET(request());
+  assert.equal(response.status, 401);
+  assert.match((await response.json()).error, /sign in again/i);
+  state.user = { id: actor };
+  state.tables.school_users[0].role = "teacher";
+  state.tables.schools[0].enabled_modules = ["fees"];
+  response = await adminApi.GET(request());
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /administrator or principal/i);
+  state.tables.school_users[0].role = "principal";
+  state.tables.schools[0].enabled_modules = ["parent_portal"];
+  state.tables.schools[0].status = "trial";
+  response = await adminApi.GET(request());
+  assert.match((await response.json()).error, /school is not active/i);
+  state.tables.schools[0].status = "active";
+  state.tables.schools[0].enabled_modules = ["fees"];
+  response = await adminApi.GET(request());
+  assert.match((await response.json()).error, /not enabled/i);
+  state.tables.schools[0].enabled_modules = ["parent_portal"];
+  state.tables.schools[0].expires_on = "2000-01-01";
+  response = await adminApi.GET(request());
+  assert.match((await response.json()).error, /access has expired/i);
+  state.tables.schools[0].expires_on = new Date().toISOString().slice(0, 10);
+  state.tables.school_subscriptions = [];
+  response = await adminApi.GET(request());
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /subscription dates and status/i);
+  state.tables.school_subscriptions.push({ school_id: school, status: "active", started_on: "2000-01-01", expires_on: new Date().toISOString().slice(0, 10) });
+  assert.equal((await adminApi.GET(request())).status, 200);
+});
+
+test("publication writes enforce subscription and preserve administrator authorization", async () => {
+  const state = fixture();
+  const publication = { schoolId: school, id: null, studentId: null, kind: "circular", title: "Notice", body: "", date: "2027-01-01", published: true };
+  state.tables.school_subscriptions[0].status = "expired";
+  let response = await adminApi.POST(post("/api/admin/plan3-publications", publication));
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /subscription dates and status/i);
+  assert.equal(state.calls.length, 0);
+  state.tables.school_subscriptions[0].status = "active";
+  response = await adminApi.POST(post("/api/admin/plan3-publications", publication));
+  assert.equal(response.status, 200);
+  assert.equal(state.calls[0].name, "plan3_admin_write");
+  assert.equal(state.calls[0].args.p_actor, actor);
+});

@@ -96,3 +96,15 @@ test("school accounts still require an active school membership", async () => {
   const calls = await check("/dashboard", { platform_role: "user", is_active: true });
   assert.deepEqual(calls, { paths: ["/login?reason=no-school"], membershipQueries: 1, signOuts: 1 });
 });
+
+test("parent pages do not require a staff membership or sign parents out", async () => {
+  for (const path of ["/parent/dashboard", "/parent/change-password"]) {
+    const calls = await check(path, null);
+    assert.deepEqual(calls, { paths: [], membershipQueries: 0, signOuts: 0 }, path);
+  }
+});
+
+test("other parent paths do not bypass the school guard", async () => {
+  const calls = await check("/parent/unrecognized", null);
+  assert.deepEqual(calls, { paths: ["/login?reason=no-school"], membershipQueries: 1, signOuts: 1 });
+});

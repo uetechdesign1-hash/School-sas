@@ -16,6 +16,8 @@ export default function SchoolAccessGuard({
   const validatedAccess = useRef(false);
   const [checking, setChecking] = useState(true);
   const [allowed, setAllowed] = useState(true);
+  // These pages validate parent links and Plan 3 access on the server, not staff membership.
+  const parentPage = pathname === "/parent/dashboard" || pathname === "/parent/change-password";
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
@@ -32,7 +34,7 @@ export default function SchoolAccessGuard({
 
     async function checkAccess() {
       // Public pages do not require school authentication.
-      if (isPublicPath(pathname)) {
+      if (isPublicPath(pathname) || parentPage) {
         if (!cancelled) {
           setAllowed(true);
           setChecking(false);
@@ -228,10 +230,10 @@ export default function SchoolAccessGuard({
     return () => {
       cancelled = true;
     };
-  }, [pathname, router, supabase]);
+  }, [pathname, parentPage, router, supabase]);
 
   // Public pages render immediately.
-  if (isPublicPath(pathname)) {
+  if (isPublicPath(pathname) || parentPage) {
     return <>{children}</>;
   }
 

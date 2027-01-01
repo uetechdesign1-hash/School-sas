@@ -581,6 +581,9 @@ export default function LoginPage() {
                     </div>
                   )}
 
+                  <p className="text-right text-sm text-slate-600">
+                    Forgot password? Contact your school administrator for assistance.
+                  </p>
                   <button
                     type="submit"
                     disabled={loading || mobile.length !== 10 || !parentPassword || (parentSchools.length > 0 && !parentSchoolId)}
