@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
+import { useSchoolContext } from "@/lib/school-context";
+import { MyClassAssignments } from "@/components/teacher/my-class-assignments";
 
 type Staff = {
   id: string;
@@ -89,6 +91,15 @@ function formatMinutes(
 }
 
 export default function StaffHomePage() {
+  const { schoolId, modules } = useSchoolContext();
+  if (!modules.includes("payroll") && modules.includes("parent_portal") && schoolId) {
+    return <main className="mx-auto max-w-5xl p-6"><h1 className="text-2xl font-bold">Teacher Dashboard</h1><MyClassAssignments key={schoolId} schoolId={schoolId} /></main>;
+  }
+  return <PayrollStaffHome />;
+}
+
+function PayrollStaffHome() {
+  const { schoolId, modules } = useSchoolContext();
   const supabase = useMemo(
     () => createClient(),
     []
@@ -392,6 +403,8 @@ export default function StaffHomePage() {
         </div>
 
         {/* ATTENDANCE CARD */}
+
+        {schoolId && modules.includes("parent_portal") && <MyClassAssignments key={schoolId} schoolId={schoolId} />}
 
         <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 

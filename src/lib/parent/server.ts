@@ -36,7 +36,7 @@ export async function getParentAccess(userId: string) {
 
   const { data: students, error: studentsError } = await admin
     .from("students")
-    .select("id,school_id,first_name,middle_name,last_name,admission_no,class_id,section_id")
+    .select("id,school_id,first_name,middle_name,last_name,admission_no,class_id,section_id,academic_year_id")
     .in("id", studentIds);
   if (studentsError) throw studentsError;
   const schoolIds: string[] = [...new Set((students ?? []).map((student) => String(student.school_id)))];

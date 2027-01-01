@@ -22,6 +22,9 @@ registerHooks({
     if (specifier === "next/navigation") return {
       url: fakeModule("export function redirect(path) { throw new Error('redirect:' + path); } export function useRouter() { return {}; }"), shortCircuit: true,
     };
+    if (specifier === "@/components/teacher/assignment-updates") return {
+      url: fakeModule("export function ParentAssignmentUpdates() { return null; }"), shortCircuit: true,
+    };
     if (specifier === "./eligibility" && context.parentURL.endsWith("/parent/server.ts")) {
       return nextResolve(new URL("../src/lib/parent/eligibility.ts", import.meta.url).href, context);
     }
@@ -94,6 +97,7 @@ function fixture() {
     select() { return this; }
     update(values) { this.values = values; return this; }
     eq(key, value) { this.filters.push((row) => row[key] === value); return this; }
+    is(key, value) { this.filters.push((row) => (row[key] ?? null) === value); return this; }
     in(key, values) { this.filters.push((row) => values.includes(row[key])); return this; }
     result() {
       if (this.name === failTable) return { data: null, error: new Error("database unavailable") };
@@ -164,6 +168,11 @@ test("Plan 3 route mapping requires its own module and leaves other plans unchan
   assert.equal(isModuleRouteAllowed("/parent/dashboard", ["parent_portal"]), true);
   assert.deepEqual(parseEnabledModules(["payroll", "parent_portal", "fees"]), ["fees", "payroll", "parent_portal"]);
   assert.equal(isModuleRouteAllowed("/parenting", ["fees"]), true);
+  assert.equal(isModuleRouteAllowed("/dashboard/staff/home", ["parent_portal"]), true);
+  assert.equal(isModuleRouteAllowed("/dashboard/staff/home", ["payroll"]), true);
+  assert.equal(isModuleRouteAllowed("/dashboard/staff/home", ["fees"]), false);
+  assert.equal(isModuleRouteAllowed("/dashboard/staff/attendance", ["parent_portal"]), false);
+  assert.equal(canAccessSchoolPath(["parent_portal"], "/dashboard/staff/home"), true);
 });
 
 test("entitlement requires an active school and current active subscription", () => {
@@ -357,4 +366,20 @@ test("parent pages reject unowned and conflicting school or student identifiers"
   await assert.rejects(change({ schoolId: "unlinked" }), /redirect:\/parent\/change-password$/);
   state.tables.schools[0].status = "suspended";
   await assert.rejects(change({ studentId: "one" }), /redirect:\/parent\/change-password$/);
+});
+
+test("parent dashboard shows the currently assigned teacher for its linked child's current year", async () => {
+  const state = fixture();
+  state.tables.parent_accounts[0].must_change_password = false;
+  Object.assign(state.tables.students[0], { academic_year_id: "year", class_id: "class", section_id: "section" });
+  state.tables.academic_years = [{ id: "year", school_id: "eligible", is_current: true }];
+  state.tables.classes = [{ id: "class", school_id: "eligible", name: "Class 1" }];
+  state.tables.sections = [{ id: "section", school_id: "eligible", name: "A" }];
+  state.tables.staff = [{ id: "teacher", school_id: "eligible", first_name: "Priya", last_name: "Shah", status: "active" }];
+  state.tables.class_teacher_assignments = [{
+    school_id: "eligible", academic_year_id: "year", class_id: "class", section_id: "section", staff_id: "teacher", unassigned_at: null,
+  }];
+  assert.match(renderToStaticMarkup(await dashboard()), /Class teacher: Priya Shah/);
+  state.tables.class_teacher_assignments[0].unassigned_at = "2027-01-01";
+  assert.match(renderToStaticMarkup(await dashboard()), /Class teacher: Not assigned/);
 });

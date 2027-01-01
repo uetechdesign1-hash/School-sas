@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { parseEnabledModules, type ModuleCode } from "@/lib/modules";
-import { isAvailableWithoutModules, moduleForRoute } from "./module-routes";
+import { isAvailableWithoutModules, isModuleRouteAllowed, moduleForRoute } from "./module-routes";
 
 type SchoolContextValue = {
   schoolId: string | null;
@@ -107,7 +107,7 @@ export function ModuleGate({
     );
   }
   if (!required) return children;
-  if (!modules.includes(required)) {
+  if (!isModuleRouteAllowed(pathname, modules)) {
     return <p role="alert" className="p-6">This module is not included in your plan</p>;
   }
   return children;

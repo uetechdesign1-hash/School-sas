@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
+import { useSchoolContext } from "@/lib/school-context";
+import { ClassTeacherManager } from "@/components/teacher/class-teacher-manager";
 
 type Staff = {
   id: string;
@@ -132,6 +134,7 @@ function statusClass(status: string) {
 }
 
 export default function StaffPage() {
+  const schoolContext = useSchoolContext();
   const supabase = useMemo(
     () => createClient(),
     []
@@ -588,6 +591,11 @@ export default function StaffPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
+
+            {membership && schoolContext.schoolId === membership.school_id &&
+              !schoolContext.error && schoolContext.modules.includes("parent_portal") &&
+              ["owner", "admin", "principal", "school_admin"].includes(membership.role.trim().toLowerCase()) &&
+              <ClassTeacherManager schoolId={membership.school_id} />}
 
             <Link
               href="/dashboard/staff/new"

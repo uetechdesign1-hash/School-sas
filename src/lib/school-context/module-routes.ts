@@ -43,6 +43,9 @@ export function isModuleRouteAllowed(
   enabledModules: readonly string[],
 ): boolean {
   if (enabledModules.length === 0) return isAvailableWithoutModules(pathname);
+  if (pathname === "/dashboard/staff/home") {
+    return enabledModules.includes("payroll") || enabledModules.includes("parent_portal");
+  }
   const requiredModule = moduleForRoute(pathname);
   return requiredModule === null || enabledModules.includes(requiredModule);
 }

@@ -51,3 +51,28 @@ parameters; conflicting or unauthorized selections are rejected.
 Ensure Supabase Auth's password-sign-in rate limits and the deployment's abuse
 controls are configured before exposing the login. A multi-school sign-in
 performs two password-sign-in requests.
+
+## Class teacher assignments
+
+Apply `20270101170000_class_teacher_assignments.sql` after the parent portal
+migrations and before deploying this feature. It requires the Supabase
+Realtime publication. Assignment events expose no student records or handover
+reasons; their RLS permits only the affected active teacher or linked parents
+in an eligible Plan 3 school. Confirm Realtime is enabled for the project.
+
+An active staff member can own multiple sections. Each section has at most one
+active class teacher per academic year; a whole-class assignment is available
+only while the class has no sections. Creating a section closes any existing
+whole-class assignment, preserving its history. Changes and removals retain
+the previous row, actor, timestamps, reason, and name snapshots. Assignment
+identifiers do not block existing staff, class, section, or year deletion.
+
+The staff dashboard shows assigned classes only; this feature does not grant
+access to student records or teaching workflows. The parent dashboard shows
+the teacher for the linked child's current academic year. Attendance, homework,
+marks, and lesson plans are not changed by a handover.
+
+The SQL integration fixtures in `tests/fixtures/class-teacher-schema.sql` and
+`tests/fixtures/class-teacher-check.sql` are for a **fresh disposable PostgreSQL
+cluster only**, never a real school database. With `wal_level=logical`, run
+the schema fixture, the migration, and then the check fixture in that order.

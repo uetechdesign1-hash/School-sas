@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getParentSessionAccess } from "@/lib/parent/server";
 import { parseParentSelection, type ParentSelectionParams } from "@/lib/parent/selections";
+import { ParentAssignmentUpdates } from "@/components/teacher/assignment-updates";
 
 const features = ["Attendance", "Homework", "Marks", "Circulars", "Fee Reminders", "Messages"];
 
@@ -38,6 +39,29 @@ export default async function ParentDashboardPage({
   if (classes.error) throw classes.error;
   if (sections.error) throw sections.error;
 
+  let teacherName = "";
+  if (selectedStudent.academic_year_id && selectedStudent.class_id) {
+    const { data: year, error: yearError } = await access.admin.from("academic_years").select("id")
+      .eq("school_id", selectedSchool.id).eq("id", selectedStudent.academic_year_id).eq("is_current", true).maybeSingle();
+    if (yearError) throw yearError;
+    if (year) {
+      let query = access.admin.from("class_teacher_assignments").select("staff_id")
+        .eq("school_id", selectedSchool.id).eq("academic_year_id", year.id)
+        .eq("class_id", selectedStudent.class_id).is("unassigned_at", null);
+      query = selectedStudent.section_id ? query.eq("section_id", selectedStudent.section_id) : query.is("section_id", null);
+      const { data: assignment, error: assignmentError } = await query.maybeSingle();
+      if (assignmentError) throw assignmentError;
+      if (assignment) {
+        const { data: teacher, error: teacherError } = await access.admin.from("staff")
+          .select("first_name,middle_name,last_name,status").eq("school_id", selectedSchool.id)
+          .eq("id", assignment.staff_id).maybeSingle();
+        if (teacherError) throw teacherError;
+        if (teacher?.status === "active") {
+          teacherName = [teacher.first_name, teacher.middle_name, teacher.last_name].filter(Boolean).join(" ");
+        }
+      }
+    }
+  }
   const studentName = (student: typeof selectedStudent) =>
     [student.first_name, student.middle_name, student.last_name].filter(Boolean).join(" ");
 
@@ -45,6 +69,7 @@ export default async function ParentDashboardPage({
     <div className="mx-auto max-w-5xl px-4 py-10">
       <h1 className="text-3xl font-bold text-slate-900">Parent Dashboard</h1>
       <p className="mt-2 text-slate-600">Your linked students and school updates.</p>
+      <ParentAssignmentUpdates schoolId={selectedSchool.id} />
       {(access.schools.length > 1 || students.length > 1) && (
         <div className="mt-6 flex flex-wrap gap-4">
           {access.schools.length > 1 && (
@@ -77,6 +102,7 @@ export default async function ParentDashboardPage({
         <p className="mt-1 text-sm text-slate-600">{selectedSchool.name}</p>
         <p className="mt-3 text-sm text-slate-600">Class: {classes.data?.[0]?.name || "—"} · Section: {sections.data?.[0]?.name || "—"}</p>
         <p className="mt-1 text-sm text-slate-600">Admission number: {selectedStudent.admission_no || "—"}</p>
+        <p className="mt-1 text-sm text-slate-600">Class teacher: {teacherName || "Not assigned"}</p>
       </section>
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {features.map((feature) => (

@@ -95,6 +95,8 @@ export function requiredModulesForPath(
   // without Plan 2 never redirects in a loop.
   if (pathname === "/dashboard/staff/profile") return [];
 
+  if (pathname === "/dashboard/staff/home") return ["payroll", "parent_portal"];
+
   if (
     isUnder(pathname, "/dashboard/staff") ||
     isUnder(pathname, "/dashboard/staff-attendance") ||
